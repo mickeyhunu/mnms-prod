@@ -32,7 +32,7 @@ const BUSINESS_AD_AREA_FALLBACK = {
     districtsByRegion: { ...REGION_DISTRICT_MAP }
 };
 let businessAdAreaAvailability = BUSINESS_AD_AREA_FALLBACK;
-const KAKAO_POSTCODE_SCRIPT_URL = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+const KAKAO_POSTCODE_SCRIPT_URL = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
 const KAKAO_MAP_SDK_URL = 'https://dapi.kakao.com/v2/maps/sdk.js';
 const KAKAO_MAP_SEARCH_URL = 'https://map.kakao.com/link/search/';
 const BUSINESS_APPLY_AGREEMENT_KEY = 'mnmsBusinessApplyAgreedAt';
