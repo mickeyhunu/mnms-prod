@@ -63,6 +63,7 @@ const trustProxyValue = parseTrustProxyValue(process.env.TRUST_PROXY || '1');
 
 app.set('trust proxy', trustProxyValue);
 
+//TODO@ 풀
 ////////////////////////////////////////////////////////////
 // app.use((req, res, next) => {
 //   const hasAccess = parseCookies(req.headers.cookie)[ALLOW_ACCESS_COOKIE] === '1';
