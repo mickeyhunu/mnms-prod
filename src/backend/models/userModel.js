@@ -390,6 +390,40 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
        UNION ALL
 
        SELECT
+         CONCAT('comment-mention-', c.id) AS notificationKey,
+         'comment_mention' AS type,
+         c.id AS sourceId,
+         c.post_id AS postId,
+         p.title AS postTitle,
+         NULL AS inquiryId,
+         c.parent_id AS parentId,
+         c.content AS content,
+         cm.created_at AS createdAt,
+         CASE
+           WHEN p.board_type = 'ANON'
+             AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS'
+             AND UPPER(COALESCE(c.author_role_snapshot, u.role, 'MEMBER')) <> 'ADMIN' THEN '익명'
+           ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '익명')
+         END AS actorNickname,
+         CONCAT('"', p.title, '" 게시글 댓글에서 회원님을 언급했습니다.') AS message
+       FROM comment_mentions cm
+       INNER JOIN comments c ON c.id = cm.comment_id
+       INNER JOIN posts p ON p.id = c.post_id
+       LEFT JOIN comments parent ON parent.id = c.parent_id
+       LEFT JOIN users u ON u.id = c.user_id
+       WHERE cm.mentioned_user_id = ?
+         AND (c.user_id IS NULL OR c.user_id <> cm.mentioned_user_id)
+         AND c.is_deleted = 0
+         AND c.is_hidden = 0
+         AND c.is_secret = 0
+         AND p.is_deleted = 0
+         AND p.is_hidden = 0
+         AND NOT (c.parent_id IS NULL AND p.user_id <=> cm.mentioned_user_id)
+         AND NOT (c.parent_id IS NOT NULL AND parent.user_id <=> cm.mentioned_user_id AND parent.is_deleted = 0)
+
+       UNION ALL
+
+       SELECT
          CONCAT('piece-join-', pp.post_id, '-', pp.user_id) AS notificationKey,
          'piece_join' AS type,
          pp.user_id AS sourceId,
@@ -498,7 +532,7 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
      ) notifications
      ORDER BY createdAt DESC, sourceId DESC
      LIMIT ?`,
-    [userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, safeLimit]
+    [userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, userId, safeLimit]
   );
 
   return rows.map((row) => ({

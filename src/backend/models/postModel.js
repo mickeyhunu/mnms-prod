@@ -727,6 +727,37 @@ async function updateComment(id, content) {
   await pool.query('UPDATE comments SET content = ? WHERE id = ?', [content, id]);
 }
 
+async function findMentionableUserIdsByNicknames(nicknames = [], excludeUserId = null) {
+  const uniqueNicknames = [...new Set((nicknames || []).map((name) => String(name || '').trim()).filter(Boolean))];
+  if (!uniqueNicknames.length) return [];
+
+  const pool = getPool();
+  const [rows] = await pool.query(
+    'SELECT id FROM users WHERE nickname IN (?) AND (? IS NULL OR id <> ?)',
+    [uniqueNicknames, excludeUserId, excludeUserId]
+  );
+  return rows.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+}
+
+async function syncCommentMentions(commentId, mentionedUserIds = []) {
+  const uniqueUserIds = [...new Set((mentionedUserIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+  const pool = getPool();
+
+  if (!uniqueUserIds.length) {
+    await pool.query('DELETE FROM comment_mentions WHERE comment_id = ?', [commentId]);
+    return;
+  }
+
+  await pool.query(
+    'DELETE FROM comment_mentions WHERE comment_id = ? AND mentioned_user_id NOT IN (?)',
+    [commentId, uniqueUserIds]
+  );
+  await pool.query(
+    'INSERT IGNORE INTO comment_mentions (comment_id, mentioned_user_id) VALUES ?',
+    [uniqueUserIds.map((userId) => [commentId, userId])]
+  );
+}
+
 async function setCommentHidden(id, isHidden) {
   const pool = getPool();
   await pool.query('UPDATE comments SET is_hidden = ? WHERE id = ?', [isHidden ? 1 : 0, id]);
@@ -1070,6 +1101,8 @@ module.exports = {
   findCommentById,
   createComment,
   updateComment,
+  findMentionableUserIdsByNicknames,
+  syncCommentMentions,
   setCommentHidden,
   deleteComment,
   updateCommentPointAwarded,

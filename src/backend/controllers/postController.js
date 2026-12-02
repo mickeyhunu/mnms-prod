@@ -1346,6 +1346,7 @@ async function createComment(req, res, next) {
     });
     const pointResult = await awardPointByAction(req.user.id, 'CREATE_COMMENT');
     await postModel.updateCommentPointAwarded(commentId, pointResult.awarded);
+    await syncCommentMentionNotifications(commentId, content, req.user.id);
 
     const comments = annotateSecretThreadOwnerIds(await postModel.listComments(postId));
     const visibleComments = comments.map((comment) => sanitizeCommentForViewer(comment, post, req.user));
@@ -1355,6 +1356,33 @@ async function createComment(req, res, next) {
   }
 }
 
+
+const COMMENT_MENTION_PATTERN = /(^|[^\w가-힣])@([A-Za-z0-9가-힣_]{2,20})/g;
+const MAX_COMMENT_MENTIONS = 10;
+
+function extractMentionNicknames(content) {
+  const nicknames = new Set();
+  const text = String(content || '');
+  COMMENT_MENTION_PATTERN.lastIndex = 0;
+  let match;
+  while ((match = COMMENT_MENTION_PATTERN.exec(text)) !== null) {
+    nicknames.add(match[2]);
+    if (nicknames.size >= MAX_COMMENT_MENTIONS) break;
+  }
+  return [...nicknames];
+}
+
+async function syncCommentMentionNotifications(commentId, content, authorUserId) {
+  try {
+    const nicknames = extractMentionNicknames(content);
+    const mentionedUserIds = nicknames.length
+      ? await postModel.findMentionableUserIdsByNicknames(nicknames, authorUserId ?? null)
+      : [];
+    await postModel.syncCommentMentions(commentId, mentionedUserIds);
+  } catch (error) {
+    console.error('[comment-mentions] failed to sync mentions', { commentId, message: error?.message });
+  }
+}
 
 async function updateComment(req, res, next) {
   try {
@@ -1396,6 +1424,7 @@ async function updateComment(req, res, next) {
     }
 
     await postModel.updateComment(commentId, content);
+    await syncCommentMentionNotifications(commentId, content, comment.user_id);
     const post = await postModel.findPostById(comment.post_id);
     const comments = annotateSecretThreadOwnerIds(await postModel.listComments(comment.post_id));
     const visibleComments = comments.map((item) => sanitizeCommentForViewer(item, post, req.user));

@@ -1484,6 +1484,18 @@ async function initDatabase() {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS comment_mentions (
+      comment_id BIGINT NOT NULL,
+      mentioned_user_id BIGINT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (comment_id, mentioned_user_id),
+      INDEX idx_comment_mentions_user_created (mentioned_user_id, created_at),
+      FOREIGN KEY (comment_id) REFERENCES comments(id) ON DELETE CASCADE,
+      FOREIGN KEY (mentioned_user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS admin_user_messages (
       id BIGINT PRIMARY KEY AUTO_INCREMENT,
       recipient_user_id BIGINT NOT NULL,
