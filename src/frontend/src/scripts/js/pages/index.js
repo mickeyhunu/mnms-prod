@@ -405,6 +405,10 @@ function createArticleItem(post) {
     const deletedPostBadgeMarkup = isDeletedPost
         ? '<span class="article-deleted-badge">삭제된 글</span>'
         : '';
+    const isHiddenPost = Boolean(post.isHidden || post.is_hidden);
+    const hiddenPostBadgeMarkup = isAdminViewer && isHiddenPost && !isDeletedPost
+        ? '<span class="article-hidden-badge">가려진 글</span>'
+        : '';
 
     return `
         <li class="article-item ${isViewedPost ? 'article-item-viewed' : 'article-item-unviewed'} ${isNoticePost ? 'article-item-notice' : ''} ${isNoticePost && noticeType === 'IMPORTANT' ? 'article-item-important' : ''} ${isDeletedPost ? 'article-item-deleted' : ''}">
@@ -414,6 +418,7 @@ function createArticleItem(post) {
                     <h3 class="article-title"><span class="${boardLabelClass}">[${boardLabel}]</span> ${sanitizeHTML(post.title || '제목 없음')} ${photoBadge}</h3>
                     ${commentInlineMarkup}
                     ${deletedPostBadgeMarkup}
+                    ${hiddenPostBadgeMarkup}
                     ${shouldShowNewBadge ? '<span class="article-new-badge">NEW</span>' : ''}
                     ${pieceStatusMarkup}
                 </div>
