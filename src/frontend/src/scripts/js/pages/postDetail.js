@@ -166,6 +166,10 @@ function setupEventListeners() {
         reportBtn.addEventListener('click', reportPost);
     }
 
+    const adminHideBtn = document.getElementById('admin-hide-btn');
+    if (adminHideBtn) {
+        adminHideBtn.addEventListener('click', handleAdminTogglePostHidden);
+    }
     document.addEventListener('click', (e) => {
         const moreWrapper = document.querySelector('.post-more-wrapper');
         const menu = document.getElementById('post-more-menu');
@@ -547,8 +551,12 @@ function resolveBusinessBadgeImage(author = {}) {
 
 const ANONYMOUS_BOARD_BADGE_IMAGE = '/src/assets/lv-badges/anonymous.png';
 
+function isAdminAuthor(author = {}) {
+    return String(author?.authorRole || author?.role || '').toUpperCase() === 'ADMIN';
+}
+
 function resolveAuthorBadgeMarkup(author = {}, { isAnonymousBoardAuthor = false } = {}) {
-    if (isAnonymousBoardAuthor) {
+    if (isAnonymousBoardAuthor && !isAdminAuthor(author)) {
         return `<img class="comment-level-badge" src="${ANONYMOUS_BOARD_BADGE_IMAGE}" alt="익명 회원 배지" loading="lazy">`;
     }
 
@@ -1087,7 +1095,7 @@ function renderPostDetail(post) {
     const isAdminViewer = String(currentUser?.role || '').toUpperCase() === 'ADMIN';
     const showRestrictionBadge = isHiddenPost && isAdminViewer;
     const anonymousAuthorLabel = isAdminViewer && post.authorNickname ? post.authorNickname : '익명';
-    const postAuthorLabel = boardType === 'ANON' && !post.authorIsBusiness ? anonymousAuthorLabel : `${post.authorNickname || ''}`;
+    const postAuthorLabel = boardType === 'ANON' && !post.authorIsBusiness && !isAdminAuthor(post) ? anonymousAuthorLabel : `${post.authorNickname || ''}`;
 
     if (titleElement) titleElement.textContent = `[${boardTagMap[boardType] || '자유'}] ${post.title || ''}`;
     if (restrictionBadge) {
@@ -1172,6 +1180,15 @@ function renderPostDetail(post) {
         if (deleteBtn) deleteBtn.classList.add('hidden');
         if (reportBtn) reportBtn.classList.remove('hidden');
     }
+
+    const adminHideBtn = document.getElementById('admin-hide-btn');
+    const isDeletedPost = Boolean(post.isDeleted || post.is_deleted);
+    const canModeratePost = isAdminViewer && !isDeletedPost;
+    if (adminHideBtn) {
+        adminHideBtn.classList.toggle('hidden', !canModeratePost);
+        adminHideBtn.textContent = isHiddenPost ? '가리기 해제' : '가리기';
+    }
+    if (canModeratePost && reportBtn) reportBtn.classList.add('hidden');
     updatePostMoreMenuEmptyState();
 
     renderAdjacentPosts(post.previousPost, post.nextPost);
@@ -1558,8 +1575,8 @@ function createCommentItem(comment, depth = 0) {
     const isSecretComment = Boolean(comment.isSecret);
     const isDeletedComment = Boolean(comment.isDeleted);
     const isHiddenComment = Boolean(comment.isHidden);
-    const isAnonymousComment = (!comment.authorIsBusiness && currentPostBoardType === 'ANON')
-        || String(comment.authorNickname || '').trim() === '익명';
+    const isAnonymousComment = !isAdminComment && ((!comment.authorIsBusiness && currentPostBoardType === 'ANON')
+        || String(comment.authorNickname || '').trim() === '익명');
     const showOwnBadge = Boolean(isAuthor);
     const authorName = sanitizeHTML(comment.authorNickname || '익명');
     const commentAuthorLevel = Number(comment.authorLevel ?? comment.level ?? comment.authorRank ?? comment.rank ?? comment.authorGrade ?? comment.grade);
@@ -1982,6 +1999,37 @@ async function handleDeletePost() {
             Auth.handleAuthError(error);
         } else {
             showNotification(error?.message || '게시글 삭제 중 오류가 발생했습니다.', 'error');
+        }
+    }
+}
+
+function closePostMoreMenu() {
+    const menu = document.getElementById('post-more-menu');
+    if (menu) {
+        menu.classList.add('hidden');
+    }
+}
+
+async function handleAdminTogglePostHidden() {
+    closePostMoreMenu();
+    if (!currentPostDetail) return;
+
+    const nextHidden = !currentPostDetail.isHidden;
+    const confirmMessage = nextHidden
+        ? '이 게시글을 가리시겠습니까?\n일반 회원에게는 "관리자에 의해 제한된 게시글"로 표시됩니다.'
+        : '이 게시글의 가리기를 해제하시겠습니까?';
+    if (!confirm(confirmMessage)) return;
+
+    try {
+        await APIClient.put(`/admin/posts/${postId}/hide`, { isHidden: nextHidden });
+        showNotification(nextHidden ? '게시글을 가렸습니다.' : '게시글 가리기를 해제했습니다.', 'success');
+        await loadPost();
+    } catch (error) {
+        console.error('게시글 가리기 변경 실패:', error);
+        if (error?.status === 401 || error?.status === 403) {
+            Auth.handleAuthError(error);
+        } else {
+            showNotification(error?.message || '가리기 설정 변경에 실패했습니다.', 'error');
         }
     }
 }

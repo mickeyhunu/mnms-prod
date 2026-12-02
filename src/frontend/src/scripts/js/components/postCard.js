@@ -269,7 +269,9 @@ function getDisplayAuthorName(post) {
     const currentUser = Auth.getUser();
     const isAdminViewer = String(currentUser?.role || '').toUpperCase() === 'ADMIN';
 
-    if (boardType === 'ANON') {
+    const isAdminAuthor = String(post?.authorRole || post?.author_role || post?.role || '').toUpperCase() === 'ADMIN';
+
+    if (boardType === 'ANON' && !isAdminAuthor) {
         return isAdminViewer && post?.authorNickname ? post.authorNickname : '익명';
     }
 

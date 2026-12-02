@@ -340,7 +340,8 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
          c.created_at AS createdAt,
          CASE
            WHEN p.board_type = 'ANON'
-             AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS' THEN '익명'
+             AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS'
+             AND UPPER(COALESCE(c.author_role_snapshot, u.role, 'MEMBER')) <> 'ADMIN' THEN '익명'
            ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '익명')
          END AS actorNickname,
          CONCAT('내 게시글 "', p.title, '"에 새로운 댓글이 달렸습니다.') AS message
@@ -369,7 +370,8 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
          c.created_at AS createdAt,
          CASE
            WHEN p.board_type = 'ANON'
-             AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS' THEN '익명'
+             AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS'
+             AND UPPER(COALESCE(c.author_role_snapshot, u.role, 'MEMBER')) <> 'ADMIN' THEN '익명'
            ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '익명')
          END AS actorNickname,
          CONCAT('내 댓글에 새로운 대댓글이 달렸습니다.') AS message

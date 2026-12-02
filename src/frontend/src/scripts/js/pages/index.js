@@ -335,7 +335,8 @@ function resolveBusinessAuthorBadgeImage(post = {}) {
 const ANONYMOUS_BOARD_BADGE_IMAGE = '/src/assets/lv-badges/anonymous.png';
 
 function getAuthorGradeBadgeMarkup(post = {}) {
-    if (String(post?.boardType || '').toUpperCase() === 'ANON') {
+    const isAdminAuthor = String(post?.authorRole || post?.author_role || post?.role || '').toUpperCase() === 'ADMIN';
+    if (String(post?.boardType || '').toUpperCase() === 'ANON' && !isAdminAuthor) {
         return ` <img class="user-level-badge" src="${ANONYMOUS_BOARD_BADGE_IMAGE}" alt="익명 회원 배지" loading="lazy">`;
     }
 
@@ -361,7 +362,8 @@ function createArticleItem(post) {
     const previewText = sanitizeHTML(getPreviewText(post));
     const currentUser = Auth.getUser();
     const isAdminViewer = String(currentUser?.role || '').toUpperCase() === 'ADMIN';
-    const authorName = sanitizeHTML(post.boardType === 'ANON' && !isAdminViewer ? '익명' : (post.authorNickname || '익명'));
+    const isAdminAuthorPost = String(post?.authorRole || post?.author_role || post?.role || '').toUpperCase() === 'ADMIN';
+    const authorName = sanitizeHTML(post.boardType === 'ANON' && !isAdminViewer && !isAdminAuthorPost ? '익명' : (post.authorNickname || '익명'));
     const isNoticePost = Boolean(post.isNotice);
     const isDeletedPost = Boolean(post.isDeleted || post.is_deleted);
     const noticeType = String(post.noticeType || 'NOTICE').toUpperCase();

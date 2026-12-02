@@ -52,7 +52,8 @@ function isManagedUserAccount(user = {}) {
 
 function revealAnonymousAuthorForAdmin(item) {
   const boardType = String(item?.boardType || item?.board_type || '').toUpperCase();
-  if (boardType !== 'ANON' || isBusinessAuthor(item)) {
+  const authorRole = String(item?.authorRole || item?.author_role || item?.role || '').toUpperCase();
+  if (boardType !== 'ANON' || isBusinessAuthor(item) || authorRole === 'ADMIN') {
     return item;
   }
 

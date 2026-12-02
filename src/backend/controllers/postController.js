@@ -303,6 +303,10 @@ function buildAuthorSnapshotForPersist(user) {
   };
 }
 
+function isAdminAuthor(author) {
+  return String(author?.authorRole || author?.role || '').toUpperCase() === 'ADMIN';
+}
+
 function isAdvertiserAuthor(author) {
   const role = String(author?.authorRole || author?.role || '').toUpperCase();
   const memberType = String(author?.authorMemberType || author?.memberType || author?.member_type || '').toUpperCase();
@@ -595,7 +599,7 @@ function sanitizePostForViewer(post, currentUser = null) {
 
   if (normalized.boardType === BOARD_TYPES.ANON) {
     normalized.authorIsBusiness = isAdvertiserAuthor(normalized);
-    if (!normalized.authorIsBusiness) {
+    if (!normalized.authorIsBusiness && !isAdminAuthor(normalized)) {
       normalized.authorNickname = formatAnonymousAuthorNickname(normalized.authorNickname, currentUser);
       normalized.authorProfileImageUrl = '';
     }
@@ -642,7 +646,7 @@ function sanitizeCommentForViewer(comment, post, currentUser) {
 
   normalized.authorIsBusiness = isAdvertiserAuthor(normalized);
 
-  if ((post.board_type === BOARD_TYPES.ANON || post.boardType === BOARD_TYPES.ANON) && !normalized.authorIsBusiness) {
+  if ((post.board_type === BOARD_TYPES.ANON || post.boardType === BOARD_TYPES.ANON) && !normalized.authorIsBusiness && !isAdminAuthor(normalized)) {
     normalized.authorNickname = formatAnonymousAuthorNickname(normalized.authorNickname, currentUser);
     normalized.authorProfileImageUrl = '';
   }
