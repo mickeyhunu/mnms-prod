@@ -2921,8 +2921,8 @@ function createEntrySummaryLiveCard(rows, titleColumn) {
         .filter(Boolean);
     const totalWorkers = entryNames.length;
     const rankedEntries = buildEntryRankings(sortedRows, titleColumn);
-    // 모든 멤버 점수가 0이면 인기 멤버 섹션을 숨긴다
-    const hasRankingScore = rankedEntries.some((entry) => Number(entry.score) > 0);
+    // 모든 멤버 점수가 1 이하(0 또는 1)면 순위에 의미가 없으므로 인기 멤버 섹션을 숨긴다
+    const hasRankingScore = rankedEntries.some((entry) => Number(entry.score) > 1);
     const latestTimestamp = findLatestEntryTimestamp(sortedRows);
     const storeName = resolveChoiceStoreName(sortedRows[0] || rows[0] || {}) || getSelectedStoreName();
     const title = storeName ? `${storeName} 엔트리` : '엔트리';
