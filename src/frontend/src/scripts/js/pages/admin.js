@@ -1393,10 +1393,11 @@ function renderBusinessApplicationsTable() {
                     </td>
                     <td>
                         <strong>${sanitizeHTML(application.companyName || application.businessInfo?.businessName || '-')}</strong><br>
-                        <span class="text-muted text-sm">${sanitizeHTML(application.businessRegistrationNumber || application.businessInfo?.businessNumber || '-')}</span><br>
-                        <span class="text-muted text-sm">${sanitizeHTML(application.businessInfo?.businessAddress || '')}</span>
+                        <span class="text-muted text-sm">대표자 ${sanitizeHTML(application.businessInfo?.businessOwner || '-')}</span><br>
+                        <span class="text-muted text-sm">${sanitizeHTML(application.businessInfo?.businessAddress || '-')}</span><br>
+                        <span class="text-muted text-sm">${sanitizeHTML(application.businessRegistrationNumber || application.businessInfo?.businessNumber || '-')}</span>
                     </td>
-                    <td>${sanitizeHTML(application.managerName || application.businessInfo?.businessOwner || '-')}<br><span class="text-muted text-sm">${sanitizeHTML(contact)}</span></td>
+                    <td>${sanitizeHTML(application.nickname || '-')}${contact ? `<br><span class="text-muted text-sm">${sanitizeHTML(contact)}</span>` : ''}</td>
                     <td>${renderBusinessApplicationDocuments(application)}</td>
                     <td>${renderBusinessApplicationTypeBadge(application.applicationType)}</td>
                     <td>${toBusinessApplicationStatusLabel(application.approvalStatus)}</td>
