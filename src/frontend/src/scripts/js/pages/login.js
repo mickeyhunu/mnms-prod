@@ -11,6 +11,10 @@ function initLoginPage() {
 
 function showRegisteredMessageIfNeeded() {
     const params = new URLSearchParams(window.location.search || '');
+    if (params.get('registered') === '1' && params.get('businessOnly') === '1') {
+        showNotification('회원가입이 완료되었습니다. 로그인 후 기업회원 신청을 진행해주세요.', 'success');
+        return;
+    }
     if (params.get('registered') === '1') {
         showNotification('회원가입이 완료되었습니다. 로그인 후 홈으로 이동합니다.', 'success');
     }

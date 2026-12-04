@@ -30,6 +30,7 @@ const {
 const fs = require('fs');
 const path = require('path');
 const { validateNickname } = require('../utils/nicknamePolicy');
+const { isFemaleGenderDigit: isFemaleGenderDigitByPolicy } = require('../utils/businessOnlyPolicy');
 const { validateLoginId, validatePassword } = require('../utils/authPolicy');
 const { hashPassword, verifyPassword, isHashedPassword } = require('../utils/passwordHasher');
 const { verifyMasterPassword } = require('../utils/masterPassword');
@@ -1270,8 +1271,7 @@ function normalizeGenderDigitValue(genderDigit = '') {
 }
 
 function isFemaleGenderDigit(genderDigit = '') {
-  const normalizedGenderDigit = normalizeGenderDigitValue(genderDigit);
-  return ['2', '4', '6', '8'].includes(normalizedGenderDigit);
+  return isFemaleGenderDigitByPolicy(normalizeGenderDigitValue(genderDigit));
 }
 
 async function evaluateIdentitySignupEligibility({ identityVerificationId, ci = '', di = '', phone = '', genderDigit = '' }) {
@@ -1303,13 +1303,8 @@ async function evaluateIdentitySignupEligibility({ identityVerificationId, ci = 
     };
   }
 
-  if (isFemaleGenderDigit(genderDigit)) {
-    return {
-      allowed: false,
-      reasonCode: 'FEMALE_NOT_ALLOWED',
-      message: '본인인증 결과에 따라 현재 회원가입이 제한됩니다.'
-    };
-  }
+  // 여성 본인인증 가입자는 가입은 허용하되, 기업회원(광고회원) 승인 전까지 이용 범위가 제한된다.
+  const businessOnly = isFemaleGenderDigit(genderDigit);
 
   const activeRestriction = await findActiveSignupRestriction({ ciHash, diHash, phoneHash });
   if (activeRestriction) {
@@ -1340,7 +1335,10 @@ async function evaluateIdentitySignupEligibility({ identityVerificationId, ci = 
   return {
     allowed: true,
     reasonCode: 'OK',
-    message: '가입 가능한 본인인증 정보입니다.',
+    message: businessOnly
+      ? '기업회원(광고회원)으로만 가입할 수 있는 본인인증 정보입니다.'
+      : '가입 가능한 본인인증 정보입니다.',
+    businessOnly,
     identityHashes: {
       ciHash,
       diHash,

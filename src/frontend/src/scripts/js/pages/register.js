@@ -3,6 +3,18 @@
  */
 
 
+const BUSINESS_ONLY_SIGNUP_NOTICE = [
+    '여성 회원은 기업회원(광고회원)으로만 가입할 수 있습니다.',
+    '',
+    '가입 후 기업회원 신청(사업자등록증·영업허가증 제출)을 완료하고',
+    '관리자 승인을 받으면 서비스를 이용할 수 있습니다.',
+    '승인 전에는 게시글·댓글 작성 등 일반회원 기능을 이용할 수 없습니다.',
+    '',
+    '계속 진행하시겠습니까?'
+].join('\n');
+
+let isBusinessOnlySignup = false;
+
 function showBlockingAlert(message) {
     const resolvedMessage = String(message || '').trim();
     if (!resolvedMessage) {
@@ -199,6 +211,13 @@ async function handleIdentityVerification() {
             }
             const rejectionMessage = signupEligibility.message || '해당 본인인증 정보로는 회원가입이 불가합니다.';
             throw new Error(rejectionMessage);
+        }
+
+        isBusinessOnlySignup = Boolean(signupEligibility?.businessOnly);
+        if (isBusinessOnlySignup && !window.confirm(BUSINESS_ONLY_SIGNUP_NOTICE)) {
+            isBusinessOnlySignup = false;
+            showIdentityStatus('');
+            return;
         }
 
         const normalizedResponse = normalizeIdentityResponse(mergedIdentityResult);
@@ -550,7 +569,9 @@ async function handleRegister(e) {
         showNotification('회원가입이 완료되었습니다!', 'success');
 
         setTimeout(() => {
-            window.location.href = '/login?returnTo=%2F&registered=1';
+            window.location.href = isBusinessOnlySignup
+                ? '/login?returnTo=%2Fbusiness-apply&registered=1&businessOnly=1'
+                : '/login?returnTo=%2F&registered=1';
         }, 1500);
 
     } catch (error) {

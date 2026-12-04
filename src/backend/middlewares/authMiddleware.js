@@ -4,6 +4,18 @@
 const { findById } = require('../models/userModel');
 const { formatRestrictionMessage, getLoginRestrictionState } = require('../utils/loginRestriction');
 const { verifyAccessToken } = require('../utils/jwt');
+const {
+  BUSINESS_APPROVAL_REQUIRED_MESSAGE,
+  requiresBusinessApproval,
+  isRequestAllowedBeforeBusinessApproval
+} = require('../utils/businessOnlyPolicy');
+
+function sendBusinessApprovalRequired(res) {
+  return res.status(403).json({
+    reasonCode: 'BUSINESS_APPROVAL_REQUIRED',
+    message: BUSINESS_APPROVAL_REQUIRED_MESSAGE
+  });
+}
 
 async function authMiddleware(req, res, next) {
   try {
@@ -25,6 +37,10 @@ async function authMiddleware(req, res, next) {
     const restrictionState = getLoginRestrictionState(user);
     if (restrictionState.isRestricted) {
       return res.status(403).json({ message: formatRestrictionMessage(user) });
+    }
+
+    if (requiresBusinessApproval(user) && !isRequestAllowedBeforeBusinessApproval(req.method, req.originalUrl)) {
+      return sendBusinessApprovalRequired(res);
     }
 
     req.user = user;
@@ -59,7 +75,8 @@ function optionalAuthMiddleware(req, _res, next) {
 
   findById(userId)
     .then((user) => {
-      req.user = user || null;
+      // 기업회원 승인 전 회원은 로그인 선택 API 에서 비로그인 사용자와 동일하게 처리한다.
+      req.user = user && !requiresBusinessApproval(user) ? user : null;
       next();
     })
     .catch(next);

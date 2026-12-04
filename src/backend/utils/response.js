@@ -3,6 +3,7 @@
  */
 const { resolveMemberLevel, resolveAdvertiserAdDayLevel } = require('./memberLevel');
 const { getLoginRestrictionState, LOGIN_STATUS } = require('./loginRestriction');
+const { requiresBusinessApproval } = require('./businessOnlyPolicy');
 
 const DEFAULT_MEMBER_TYPE = 'MEMBER';
 const NICKNAME_CHANGE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -42,6 +43,7 @@ function pickUserRow(user) {
     isAdmin: user.role === 'ADMIN',
     isAdvertiser: memberType === 'BUSINESS',
     isBusiness: user.role === 'BUSINESS' || memberType === 'BUSINESS',
+    requiresBusinessApproval: requiresBusinessApproval(user),
     totalPoints,
     level: memberLevel.level,
     levelEmoji: memberLevel.emoji,

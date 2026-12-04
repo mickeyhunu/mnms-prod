@@ -37,6 +37,9 @@ export const userEditPanelTemplate = `
                                 <label>생년월일
                                     <input type="text" id="admin-user-birth" name="birthDate" readonly>
                                 </label>
+                                <label>성별
+                                    <input type="text" id="admin-user-gender" readonly>
+                                </label>
                                 <label>연락처
                                     <input type="text" id="admin-user-phone" name="phone" placeholder="010-0000-0000">
                                     <span class="profile-consent-inline"><input type="checkbox" id="admin-user-sms-consent" name="smsConsent"><span class="profile-consent-text">SMS 수신 동의</span></span>

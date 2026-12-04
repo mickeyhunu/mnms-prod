@@ -1493,7 +1493,7 @@ function renderUsersTable() {
     updateAdminTotal('users', filteredItems.length);
 
     if (!pageItems.length) {
-        tbody.innerHTML = `<tr><td colspan="11">${filteredItems.length ? '현재 페이지에 표시할 회원이 없습니다.' : '회원이 없습니다.'}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="12">${filteredItems.length ? '현재 페이지에 표시할 회원이 없습니다.' : '회원이 없습니다.'}</td></tr>`;
     } else {
         tbody.innerHTML = pageItems.map((user) => {
             const loginId = getAdminUserLoginId(user);
@@ -1503,6 +1503,7 @@ function renderUsersTable() {
                 <td>${isBusinessUsersTab ? renderAdminBusinessUserPrimaryCell(user) : user.id}</td>
                 <td>${isBusinessUsersTab ? `#${sanitizeHTML(user.id || '')}` : sanitizeHTML(loginId || '-')}</td>
                 <td>${sanitizeHTML(user.name || '')}</td>
+                <td>${formatAdminGender(user.genderDigit)}</td>
                 <td>${sanitizeHTML(user.nickname || '')}</td>
                 <td>${sanitizeHTML(user.phone || '')}</td>
                 <td>${formatAdminRestrictionStatus(user)}</td>
@@ -1860,6 +1861,14 @@ function syncLoginRestrictionFields() {
     }
 }
 
+// 주민번호 뒷자리 첫 숫자(성별 식별 번호) 기준: 홀수 남성, 짝수 여성
+function formatAdminGender(genderDigit) {
+    const digit = String(genderDigit ?? '').trim();
+    if (['1', '3', '5', '7', '9'].includes(digit)) return '남';
+    if (['2', '4', '6', '8', '0'].includes(digit)) return '여';
+    return '-';
+}
+
 function formatAdminRestrictionStatus(user) {
     if (user.accountStatus !== ACCOUNT_STATUS.SUSPENDED) return '정상';
     if (user.isLoginRestrictionPermanent) return '정지 (영구 제한)';
@@ -2113,6 +2122,8 @@ function fillUserEditForm(user) {
     document.getElementById('admin-user-login-id').value = user.loginId || '';
     document.getElementById('admin-user-name').value = user.name || user.nickname || '';
     document.getElementById('admin-user-birth').value = user.birthDate || '';
+    const genderInput = document.getElementById('admin-user-gender');
+    if (genderInput) genderInput.value = formatAdminGender(user.genderDigit);
     document.getElementById('admin-user-nickname').value = user.nickname || '';
     document.getElementById('admin-user-phone').value = formatPhoneNumber(user.phone || '');
     document.getElementById('admin-user-sms-consent').checked = Boolean(user.smsConsent);

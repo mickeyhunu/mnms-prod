@@ -241,6 +241,7 @@ const Auth = {
             isAdmin: user.isAdmin,
             isAdvertiser: user.isAdvertiser,
             isBusiness: user.isBusiness,
+            requiresBusinessApproval: Boolean(user.requiresBusinessApproval),
             totalPoints: user.totalPoints,
             level: user.level,
             levelEmoji: user.levelEmoji,

@@ -13,6 +13,7 @@ const AuthAPI = {
             isAdmin: payload.isAdmin,
             isAdvertiser: payload.isAdvertiser,
             isBusiness: payload.isBusiness,
+            requiresBusinessApproval: Boolean(payload.requiresBusinessApproval),
             totalPoints: payload.totalPoints,
             level: payload.level,
             levelEmoji: payload.levelEmoji,
