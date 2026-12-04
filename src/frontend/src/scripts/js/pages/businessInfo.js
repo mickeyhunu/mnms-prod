@@ -1362,11 +1362,7 @@ function requireBusinessInfoListClickAuth() {
         return true;
     }
 
-    if (Auth.isAuthenticated()) return true;
-
-    alert('로그인 후 업체정보를 볼 수 있습니다.');
-    window.location.href = '/login';
-    return false;
+    return Auth.guardContentAccess('업체정보');
 }
 
 function navigateToBusinessInfoDetail(item) {

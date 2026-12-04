@@ -31,11 +31,10 @@ function bindHomeProtectedPreviewNavigation() {
 
     document.addEventListener('click', (event) => {
         if (!event.target.closest(protectedPreviewSelectors.join(', '))) return;
-        if (Auth.isAuthenticated()) return;
+        if (Auth.isAuthenticated() && !Auth.requiresBusinessApproval()) return;
 
         event.preventDefault();
-        alert('로그인 후 게시글을 볼 수 있습니다.');
-        window.location.href = '/login';
+        Auth.guardContentAccess('게시글');
     });
 }
 
@@ -57,11 +56,7 @@ function renderHomePreviewStatus(containerId, message) {
 }
 
 function openHomeBusinessPreview(item) {
-    if (!Auth.isAuthenticated()) {
-        alert('로그인 후 업체정보를 볼 수 있습니다.');
-        window.location.href = '/login';
-        return;
-    }
+    if (!Auth.guardContentAccess('업체정보')) return;
 
     const detailUrl = item?.dataset?.businessAdUrl;
     if (detailUrl) window.location.href = detailUrl;

@@ -881,7 +881,7 @@ function initCommonEvents() {
             const targetLink = event.target.closest('.article-main');
             if (!targetLink) return;
 
-            if (!Auth.isAuthenticated()) {
+            if (!Auth.isAuthenticated() || Auth.requiresBusinessApproval()) {
                 event.preventDefault();
                 redirectToLoginForPostAccess();
                 return;
@@ -898,7 +898,7 @@ function initCommonEvents() {
             const bestPostLink = event.target.closest('.best-post-link');
             if (!bestPostLink) return;
 
-            if (!Auth.isAuthenticated()) {
+            if (!Auth.isAuthenticated() || Auth.requiresBusinessApproval()) {
                 event.preventDefault();
                 redirectToLoginForPostAccess();
             }
@@ -910,8 +910,7 @@ function initCommonEvents() {
 }
 
 function redirectToLoginForPostAccess() {
-    alert('로그인 후 게시글을 볼 수 있습니다.');
-    window.location.href = '/login';
+    Auth.guardContentAccess('게시글');
 }
 
 function showErrorBanner(message) {

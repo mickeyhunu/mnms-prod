@@ -301,6 +301,29 @@ const Auth = {
     isAuthenticated() {
         return !!this.getToken();
     },
+    // 기업회원 전환(승인) 전까지 이용이 제한되는 회원(여성 가입자) 여부
+    requiresBusinessApproval() {
+        return this.isAuthenticated() && Boolean(this.getUser()?.requiresBusinessApproval);
+    },
+    // 게시글/업체정보 등 열람 전 확인: 비로그인 -> 로그인 안내, 기업회원 미전환 -> 전환 안내
+    guardContentAccess(targetLabel = '내용') {
+        const label = String(targetLabel || '내용');
+        const lastCode = label.charCodeAt(label.length - 1);
+        const hasFinalConsonant = lastCode >= 0xAC00 && lastCode <= 0xD7A3 && (lastCode - 0xAC00) % 28 !== 0;
+        const objectLabel = `${label}${hasFinalConsonant ? '을' : '를'}`;
+
+        if (!this.isAuthenticated()) {
+            alert(`로그인 후 ${objectLabel} 볼 수 있습니다.`);
+            window.location.href = '/login';
+            return false;
+        }
+        if (this.requiresBusinessApproval()) {
+            alert(`기업회원 전환 후 ${objectLabel} 볼 수 있습니다.`);
+            window.location.href = '/business-apply';
+            return false;
+        }
+        return true;
+    },
     requireAuth() {
         if (!this.isAuthenticated()) {
             showNotification('로그인이 필요합니다.', 'warning');
