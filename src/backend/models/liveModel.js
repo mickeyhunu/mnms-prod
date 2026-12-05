@@ -548,11 +548,16 @@ async function collectRecentlyActiveStoreKeys() {
   return { storeNos, storeNames };
 }
 
-async function getLiveFilters() {
+// PLAY LIVE 에 실제로 노출되는 매장(최근 활동이 있는 매장)만 반환한다.
+async function listLiveVisibleStores() {
   const [allStores, activeStoreKeys] = await Promise.all([listStores(), collectRecentlyActiveStoreKeys()]);
-  const stores = allStores.filter((store) => (
+  return allStores.filter((store) => (
     activeStoreKeys.storeNos.has(store.storeNo) || activeStoreKeys.storeNames.has(store.storeName)
   ));
+}
+
+async function getLiveFilters() {
+  const stores = await listLiveVisibleStores();
   const categories = await Promise.all(
     Object.values(LIVE_CATEGORY_MAP).map(async (category) => ({
       key: category.key,
@@ -612,6 +617,7 @@ module.exports = {
   listSeoRssLiveItems,
   getStoreByNo,
   listStores,
+  listLiveVisibleStores,
   normalizeLimit,
   normalizeOffset,
   deleteLiveHistoryRow

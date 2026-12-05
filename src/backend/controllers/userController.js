@@ -1874,7 +1874,7 @@ async function withdrawMyAccount(req, res, next) {
 
 const BANNER_AD_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
-async function resolveBannerAdStore(placement, storeNo) {
+async function resolveBannerAdStore(placement, storeNo, { requireLiveVisible = false } = {}) {
   const config = bannerAuctionModel.getPlacementConfig(placement);
   if (!config?.requiresStore) return { storeNo: null, storeName: '' };
   const store = await liveModel.getStoreByNo(storeNo);
@@ -1883,11 +1883,21 @@ async function resolveBannerAdStore(placement, storeNo) {
     error.status = 404;
     throw error;
   }
+  // 새 입찰은 PLAY LIVE 에 노출 중인 매장에만 허용한다. (입찰 취소는 기존 매장도 허용)
+  if (requireLiveVisible) {
+    const visibleStores = await liveModel.listLiveVisibleStores();
+    if (!visibleStores.some((visibleStore) => Number(visibleStore.storeNo) === Number(store.storeNo))) {
+      const error = new Error('현재 PLAY LIVE에 노출 중인 매장만 선택할 수 있습니다.');
+      error.status = 400;
+      throw error;
+    }
+  }
   return { storeNo: store.storeNo, storeName: store.storeName };
 }
 
+// 배너 입찰 매장 목록: PLAY LIVE 에 노출 중인 매장만
 async function listBannerAdStores() {
-  return (await liveModel.listStores())
+  return (await liveModel.listLiveVisibleStores())
     .map((store) => ({
       storeNo: Number.parseInt(store.storeNo, 10),
       storeName: String(store.storeName || '').trim(),
@@ -1968,7 +1978,7 @@ async function placeMyBannerAdBid(req, res, next) {
       return res.status(400).json({ message: '사업자정보 승인과 업체광고프로필 등록이 완료되어야 배너광고에 입찰할 수 있습니다.' });
     }
     const placement = String(req.body?.placement || '').trim().toUpperCase();
-    const store = await resolveBannerAdStore(placement, req.body?.storeNo);
+    const store = await resolveBannerAdStore(placement, req.body?.storeNo, { requireLiveVisible: true });
     const result = await bannerAuctionModel.placeBid({
       ownerUserId: req.user.id,
       placement,
