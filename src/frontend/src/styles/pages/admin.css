@@ -1291,7 +1291,7 @@ body[data-page="admin"] {
 .banner-auction-phase { margin-left: 4px; color: #6c757d; font-size: 13px; font-weight: 600; }
 .banner-auction-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .banner-auction-filters .form-control { width: auto; min-width: 120px; }
-.banner-auction-thumb { display: block; width: 120px; height: 30px; border-radius: 6px; object-fit: cover; background: #e9ecef; }
+.banner-auction-thumb { display: block; width: 120px; height: 30px; border-radius: 6px; object-fit: fill; background: #e9ecef; }
 .banner-auction-in { color: #15803d; font-weight: 700; }
 .banner-auction-out { color: #b45309; font-weight: 700; }
 .banner-auction-row--hidden td { background: #fff7ed; }

@@ -319,6 +319,7 @@
     width: 100%;
     height: 100%;
     display: block;
+    object-fit: fill; /* 배너 비율이 달라도 잘리거나 여백 없이 칸 크기에 맞춰 꽉 채움 */
 }
 
 .top-ads__indicator {

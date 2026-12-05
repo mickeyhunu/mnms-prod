@@ -2729,7 +2729,7 @@
 .banner-ad-field { display: grid; gap: 6px; margin-bottom: 14px; }
 .banner-ad-field small { color: #94a3b8; font-weight: 500; }
 .banner-ad-preview { overflow: hidden; height: 96px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f1f5f9; }
-.banner-ad-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.banner-ad-preview img { display: block; width: 100%; height: 100%; object-fit: fill; }
 .banner-ad-preview--empty { display: flex; align-items: center; justify-content: center; padding: 0 16px; color: #94a3b8; font-size: 13px; text-align: center; }
 .banner-ad-result { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: #f1f5f9; color: #334155; font-size: 14px; }
 .banner-ad-result--won { background: #ecfdf5; color: #047857; }
@@ -2796,6 +2796,8 @@
 .ad-image-dropzone.has-image { border-style: solid; border-color: #e5e7eb; background: #e9ecef; }
 .ad-image-dropzone.has-image .ad-image-dropzone-text { display: none; }
 .ad-image-dropzone img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* 배너 이미지 업로드 칸: 실제 노출과 똑같이 잘림·여백 없이 칸 크기에 맞춰 꽉 채움 */
+.ad-image-dropzone[data-image-trigger] img { object-fit: fill; }
 /* 업체광고프로필 대표이미지: 70x70 크기는 유지하고 테두리·배경·호버만 위 업로드 칸과 동일 */
 .ad-profile-image-preview-wrap.ad-image-dropzone { transform: none; }
 .ad-image-control .ad-profile-image-clear-btn { top: -8px; right: -8px; width: 22px; height: 22px; font-size: 20px; }
