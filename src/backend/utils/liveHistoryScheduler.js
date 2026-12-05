@@ -1,12 +1,22 @@
 /**
- * 파일 역할: LIVE 초이스톡/룸 데이터를 5분 주기로 히스토리 테이블에 적재하는 스케줄러 파일.
+ * 파일 역할: LIVE 초이스톡/룸 데이터를 짧은 주기(기본 30초)로 히스토리 테이블에 적재하는 스케줄러 파일.
  */
 const crypto = require('crypto');
 
 const { getChatbotPool } = require('../config/database');
 const liveModel = require('../models/liveModel');
 
-const LIVE_HISTORY_INTERVAL_MS = 5 * 60 * 1000;
+// 초이스톡/웨이팅 최신 정보가 LIVE 페이지에 늦게 뜨지 않도록 짧은 주기로 적재한다.
+// 필요 시 LIVE_HISTORY_INTERVAL_MS 환경변수로 조정 (최소 10초).
+const DEFAULT_LIVE_HISTORY_INTERVAL_MS = 30 * 1000;
+const LIVE_HISTORY_INTERVAL_MS = Math.max(
+  10 * 1000,
+  Number.parseInt(process.env.LIVE_HISTORY_INTERVAL_MS, 10) || DEFAULT_LIVE_HISTORY_INTERVAL_MS
+);
+// 가게별 최신 히스토리 맵은 메모리에 유지하고, 다른 프로세스가 적재한 내용과 맞추기 위해 주기적으로 DB에서 다시 읽는다.
+const LATEST_HISTORY_MAP_RELOAD_MS = 5 * 60 * 1000;
+const latestHistoryMapCache = new Map();
+let liveHistoryTablesEnsured = false;
 
 let liveHistoryTimer = null;
 let liveHistoryRunPromise = null;
@@ -70,6 +80,17 @@ function buildLatestHistoryMap(rows = []) {
     historyMap.set(key, row);
     return historyMap;
   }, new Map());
+}
+
+async function getCachedLatestHistoryMap(cacheKey, loader) {
+  const cached = latestHistoryMapCache.get(cacheKey);
+  if (cached && Date.now() - cached.loadedAt < LATEST_HISTORY_MAP_RELOAD_MS) {
+    return cached.map;
+  }
+
+  const map = await loader();
+  latestHistoryMapCache.set(cacheKey, { map, loadedAt: Date.now() });
+  return map;
 }
 
 async function getLatestChoiceHistoryMap() {
@@ -221,7 +242,7 @@ async function captureChoiceHistory() {
   const pool = await getChatbotPool();
   const latestCreatedAt = await getLatestChoiceHistoryCreatedAt();
   const rows = await liveModel.listLiveSourceRows('choice', { since: latestCreatedAt });
-  const latestHistoryMap = await getLatestChoiceHistoryMap();
+  const latestHistoryMap = await getCachedLatestHistoryMap('choice', getLatestChoiceHistoryMap);
   const capturedAt = formatMySqlDateTime(new Date());
 
   for (const row of rows) {
@@ -271,7 +292,7 @@ async function captureChojoongHistory() {
   const pool = await getChatbotPool();
   const latestCreatedAt = await getLatestChojoongHistoryCreatedAt();
   const rows = await liveModel.listLiveSourceRows('chojoong', { since: latestCreatedAt });
-  const latestHistoryMap = await getLatestChojoongHistoryMap();
+  const latestHistoryMap = await getCachedLatestHistoryMap('chojoong', getLatestChojoongHistoryMap);
   const capturedAt = formatMySqlDateTime(new Date());
 
   for (const row of rows) {
@@ -316,7 +337,7 @@ async function captureRoomHistory() {
   const snapshotAt = formatMySqlDateTime(getBucketDate());
   const capturedAt = formatMySqlDateTime(new Date());
   const rows = await liveModel.listLiveSourceRows('waiting');
-  const latestHistoryMap = await getLatestRoomHistoryMap();
+  const latestHistoryMap = await getCachedLatestHistoryMap('waiting', getLatestRoomHistoryMap);
 
   for (const row of rows) {
     const storeHistoryKey = normalizeStoreHistoryKey(row.storeNo, row.storeName);
@@ -372,7 +393,10 @@ async function runLiveHistorySnapshot() {
   }
 
   liveHistoryRunPromise = (async () => {
-    await ensureLiveHistoryTables();
+    if (!liveHistoryTablesEnsured) {
+      await ensureLiveHistoryTables();
+      liveHistoryTablesEnsured = true;
+    }
     await captureChoiceHistory();
     await captureChojoongHistory();
     await captureRoomHistory();
@@ -386,6 +410,12 @@ async function runLiveHistorySnapshot() {
 }
 
 async function startLiveHistoryScheduler() {
+  // pm2 cluster 모드에서는 첫 번째 인스턴스만 적재해 중복 적재를 막는다.
+  const pm2InstanceId = process.env.NODE_APP_INSTANCE;
+  if (pm2InstanceId !== undefined && String(pm2InstanceId) !== '0') {
+    return null;
+  }
+
   await runLiveHistorySnapshot();
 
   if (liveHistoryTimer) {

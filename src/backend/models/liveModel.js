@@ -307,8 +307,9 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
     const whereClauses = [`\`${choiceMessageColumn}\` IS NOT NULL`, `TRIM(\`${choiceMessageColumn}\`) <> ''`];
     const params = [];
 
+    // 같은 초에 등록된 다른 가게 메시지를 놓치지 않도록 >= 로 비교한다. (중복은 내용 비교·dedupeKey 로 걸러짐)
     if (since && orderColumn) {
-      whereClauses.push(`\`${orderColumn}\` > ?`);
+      whereClauses.push(`\`${orderColumn}\` >= ?`);
       params.push(since);
     }
 
