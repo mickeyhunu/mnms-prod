@@ -2009,7 +2009,14 @@ const pageRegistry = {
                             <span>업체광고프로필 관리</span>
                             <span id="mypage-ad-profile-status" class="mypage-status-badge mypage-status-badge--unregistered">미등록</span>
                         </a>
-                        <a class="mypage-link-item" href="/banner-ad-management"><span>배너광고 관리</span></a>
+                        <a class="mypage-link-item" href="/banner-ad-management">
+                            <span>배너광고 관리</span>
+                            <span id="mypage-banner-ad-status" class="mypage-status-badge mypage-banner-ad-status" aria-label="배너 이미지 등록 현황">
+                                <span class="mypage-banner-ad-status__part" data-banner-placement="HOME">홈</span>
+                                <span class="mypage-banner-ad-status__part" data-banner-placement="COMMUNITY">커</span>
+                                <span class="mypage-banner-ad-status__part" data-banner-placement="LIVE">라</span>
+                            </span>
+                        </a>
                         <a class="mypage-link-item" href="/business-management">
                             <span>사업자정보 관리</span>
                             <span class="mypage-business-info-status-wrap">

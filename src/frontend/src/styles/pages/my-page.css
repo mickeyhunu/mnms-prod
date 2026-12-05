@@ -435,6 +435,34 @@ span.mypage-level-badge {
     background: #adb5bd;
 }
 
+/* 배너광고 관리: 홈 | 커 | 라 3등분, 이미지 등록된 위치만 초록 */
+/* 다른 상태 배지(min-width 62px)와 가로 길이를 맞춘다 */
+.mypage-status-badge.mypage-banner-ad-status {
+    width: 62px;
+    min-width: 62px;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #adb5bd;
+}
+
+.mypage-banner-ad-status__part {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 0;
+    color: #fff;
+    text-align: center;
+    background: #adb5bd;
+}
+
+.mypage-banner-ad-status__part + .mypage-banner-ad-status__part {
+    border-left: 1px solid rgba(255, 255, 255, 0.7);
+}
+
+.mypage-banner-ad-status__part.is-registered {
+    background: #20c997;
+}
+
 /* my-page profile (mobile card layout) */
 .mypage-profile-container {
     border-radius: 4px;

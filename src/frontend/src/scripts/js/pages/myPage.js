@@ -356,6 +356,7 @@ async function renderBusinessProfileStatuses() {
     }
 
     applyStatusBadge('mypage-ad-profile-status', adStatus);
+    await renderBannerAdStatusBadge();
     applyStampEventStatusBadge(stampEventEnabled, pendingStampEventCount);
     renderBusinessInfoStatusBadge({
         registrationStatus: businessStatus,
@@ -367,6 +368,35 @@ async function renderBusinessProfileStatuses() {
         approvalStatus: businessApprovalStatus,
         rejectionReason: businessRejectionReason
     });
+}
+
+// 배너광고 관리: 홈/커뮤니티/LIVE 중 배너 이미지가 등록된 위치만 초록색으로 표시
+const BANNER_AD_PLACEMENT_LABELS = { HOME: '홈', COMMUNITY: '커뮤니티', LIVE: 'LIVE' };
+
+async function renderBannerAdStatusBadge() {
+    const badge = document.getElementById('mypage-banner-ad-status');
+    if (!badge) return;
+
+    let registeredPlacements = new Set();
+    try {
+        const response = await APIClient.get('/users/me/banner-ads/creatives');
+        const creativeSource = response?.content?.creatives ?? response?.creatives;
+        const creatives = Array.isArray(creativeSource) ? creativeSource : [];
+        registeredPlacements = new Set(creatives
+            .filter((creative) => String(creative?.imageUrl || '').trim())
+            .map((creative) => String(creative.placement || '').toUpperCase()));
+    } catch (error) {
+        registeredPlacements = new Set();
+    }
+
+    const labels = [];
+    badge.querySelectorAll('[data-banner-placement]').forEach((part) => {
+        const placement = part.dataset.bannerPlacement;
+        const isRegistered = registeredPlacements.has(placement);
+        part.classList.toggle('is-registered', isRegistered);
+        labels.push(`${BANNER_AD_PLACEMENT_LABELS[placement] || placement} ${isRegistered ? '등록' : '미등록'}`);
+    });
+    badge.setAttribute('aria-label', `배너 이미지 등록 현황: ${labels.join(', ')}`);
 }
 
 function updateProfileCharCounter(input, counter, maxLength) {
