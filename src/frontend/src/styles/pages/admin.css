@@ -244,6 +244,89 @@ body[data-page="admin"] {
     flex-wrap: nowrap;
 }
 
+/* 회원관리: 머리글 클릭으로 정렬/필터 */
+.admin-table th.admin-sortable-th {
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+/* 클릭 가능한 머리글 표시: 점선 밑줄 + ▾ 아이콘 */
+.admin-table th.admin-sortable-th::after {
+    content: '▾';
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 11px;
+    opacity: 0.55;
+    text-decoration: none;
+}
+
+.admin-table th.admin-sortable-th {
+    text-decoration: underline dotted rgba(0, 0, 0, 0.35);
+    text-underline-offset: 4px;
+}
+
+.admin-table th.admin-sortable-th:hover,
+.admin-table th.admin-sortable-th:focus-visible {
+    background: rgba(0, 0, 0, 0.05);
+    text-decoration-color: currentColor;
+    outline: none;
+}
+
+.admin-table th.admin-sortable-th:hover::after,
+.admin-table th.admin-sortable-th[aria-expanded="true"]::after,
+.admin-table th.admin-sortable-th.is-active::after {
+    opacity: 1;
+}
+
+.admin-table th.admin-sortable-th.is-active {
+    font-weight: 700;
+}
+
+.admin-header-menu {
+    position: absolute;
+    z-index: 1000;
+    min-width: 160px;
+    padding: 4px;
+    background: #fff;
+    border: 1px solid #d0d7de;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    display: flex;
+    flex-direction: column;
+}
+
+.admin-header-menu__item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #111;
+    font-size: 14px;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.admin-header-menu__item:hover,
+.admin-header-menu__item:focus-visible {
+    background: #f1f5f9;
+    outline: none;
+}
+
+.admin-header-menu__item.is-selected {
+    font-weight: 700;
+}
+
+.admin-header-menu__check {
+    display: inline-block;
+    width: 14px;
+}
+
 .admin-list-toolbar__filter {
     flex: 0 0 140px;
     min-height: 44px;
@@ -1147,7 +1230,7 @@ body[data-page="admin"] {
 }
 
 .admin-business-change-list ins {
-    color: var(--primary-color, #2563eb);
+    color: #2563eb;
     font-weight: 700;
     text-decoration: none;
 }

@@ -50,7 +50,7 @@ const ADMIN_LIST_STATE = {
     posts: { items: [], query: '', searchType: 'post', page: 1 },
     comments: { items: [], query: '', searchType: 'post', page: 1 },
     'attendance-comments': { items: [], query: '', page: 1 },
-    users: { items: [], query: '', page: 1 },
+    users: { items: [], query: '', page: 1, sort: 'created-desc', gender: 'all', status: 'all' },
     'business-applications': { items: [], query: '', page: 1 },
     admins: { items: [], query: '', page: 1 },
     entries: { items: [], query: '', page: 1 },
@@ -152,6 +152,7 @@ function updateUsersListLabels() {
     if (idHeader) idHeader.textContent = isBusinessUsersTab ? '기업회원 아이디' : 'ID';
     if (loginIdHeader) loginIdHeader.textContent = isBusinessUsersTab ? '회원번호' : '아이디';
     if (balanceHeader) balanceHeader.textContent = isBusinessUsersTab ? '스탬프' : '포인트';
+    renderAdminUserHeaderIndicators();
 }
 
 function getAdminPageState() {
@@ -443,6 +444,7 @@ function bindAdminListControls() {
 
         input.dataset.bound = 'true';
     });
+    bindAdminUserListFilters();
 }
 
 function getAdminListState(prefix) {
@@ -520,10 +522,11 @@ function getAdminFilteredItems(prefix) {
     const queryMatchedItems = items.filter((item) => adminListMatchesQuery(item, query, fields));
     if (prefix === 'users') {
         const activeUserTab = getActiveUserManagementTab();
-        return queryMatchedItems.filter((item) => {
+        const tabItems = queryMatchedItems.filter((item) => {
             const memberType = String(item?.memberType || item?.member_type || 'MEMBER').toUpperCase();
             return activeUserTab === 'business-users' ? memberType === 'BUSINESS' : memberType !== 'BUSINESS';
         });
+        return sortAdminUsers(filterAdminUsersByOptions(tabItems, state), state.sort, activeUserTab);
     }
 
     return queryMatchedItems;
@@ -1859,6 +1862,224 @@ function syncLoginRestrictionFields() {
         loginRestrictionDaysEl.value = '';
         loginRestrictedUntilEl.value = '영구 제한';
     }
+}
+
+function resolveAdminGenderKey(genderDigit) {
+    const label = formatAdminGender(genderDigit);
+    if (label === '남') return 'male';
+    if (label === '여') return 'female';
+    return 'unknown';
+}
+
+function filterAdminUsersByOptions(items, state = {}) {
+    const gender = state.gender || 'all';
+    const status = state.status || 'all';
+    return items.filter((user) => {
+        if (gender !== 'all' && resolveAdminGenderKey(user.genderDigit) !== gender) return false;
+        if (status !== 'all') {
+            const isSuspended = user.accountStatus === ACCOUNT_STATUS.SUSPENDED;
+            if (status === 'suspended' ? !isSuspended : isSuspended) return false;
+        }
+        return true;
+    });
+}
+
+function getAdminUserCreatedTime(user) {
+    const time = new Date(user.createdAt || user.created_at || 0).getTime();
+    return Number.isFinite(time) ? time : 0;
+}
+
+function sortAdminUsers(items, sortKey = 'created-desc', activeUserTab = 'users') {
+    const [field, direction] = String(sortKey || 'created-desc').split('-');
+    const multiplier = direction === 'asc' ? 1 : -1;
+    if (field === 'loginId') {
+        return [...items].sort((left, right) => {
+            const diff = String(getAdminUserLoginId(left) || '').localeCompare(String(getAdminUserLoginId(right) || ''), 'ko');
+            return diff !== 0 ? diff * multiplier : (Number(right.id || 0) - Number(left.id || 0));
+        });
+    }
+
+    const getValue = {
+        created: getAdminUserCreatedTime,
+        id: (user) => Number(user.id || 0),
+        balance: (user) => Number(activeUserTab === 'business-users' ? user.businessStampBalance : user.totalPoints) || 0
+    }[field] || getAdminUserCreatedTime;
+
+    return [...items].sort((left, right) => {
+        const diff = getValue(left) - getValue(right);
+        if (diff !== 0) return diff * multiplier;
+        return (Number(right.id || 0) - Number(left.id || 0));
+    });
+}
+
+const ADMIN_USER_GENDER_FILTER_LABELS = { male: '남', female: '여', unknown: '미확인' };
+const ADMIN_USER_STATUS_FILTER_LABELS = { active: '정상', suspended: '정지' };
+
+// 표 머리글 칸(첫째/둘째 열)은 탭마다 보여주는 값이 달라 정렬 기준도 탭에 맞춰 정한다.
+function resolveAdminUserSortField(column) {
+    const isBusinessUsersTab = getActiveUserManagementTab() === 'business-users';
+    if (column === 'first') return isBusinessUsersTab ? 'loginId' : 'id';
+    if (column === 'second') return isBusinessUsersTab ? 'id' : 'loginId';
+    if (column === 'balance' || column === 'created') return column;
+    return null;
+}
+
+function renderAdminUserHeaderIndicators() {
+    const state = ADMIN_LIST_STATE.users;
+    const [sortField, sortDirection] = String(state.sort || 'created-desc').split('-');
+
+    document.querySelectorAll('#users-thead .admin-sortable-th').forEach((th) => {
+        const column = th.dataset.userColumn;
+        if (!th.dataset.baseLabel || ['first', 'second', 'balance'].includes(column)) {
+            th.dataset.baseLabel = th.textContent.replace(/\s*[▲▼]$/, '').replace(/\s*\(.*\)$/, '').trim();
+        }
+        const baseLabel = th.dataset.baseLabel;
+        let label = baseLabel;
+        let isActive = false;
+
+        if (column === 'gender') {
+            isActive = state.gender && state.gender !== 'all';
+            if (isActive) label = `${baseLabel}(${ADMIN_USER_GENDER_FILTER_LABELS[state.gender]})`;
+            th.title = '클릭하여 성별 선택';
+        } else if (column === 'status') {
+            isActive = state.status && state.status !== 'all';
+            if (isActive) label = `${baseLabel}(${ADMIN_USER_STATUS_FILTER_LABELS[state.status]})`;
+            th.title = '클릭하여 계정상태 선택';
+        } else {
+            isActive = resolveAdminUserSortField(column) === sortField;
+            if (isActive) label = `${baseLabel} ${sortDirection === 'asc' ? '▲' : '▼'}`;
+            th.title = '클릭하여 정렬 선택';
+            th.setAttribute('aria-sort', isActive ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none');
+        }
+
+        th.textContent = label;
+        th.classList.toggle('is-active', Boolean(isActive));
+    });
+}
+
+// 머리글 칸별로 고를 수 있는 정렬/필터 항목
+function getAdminUserHeaderMenuOptions(column) {
+    const state = ADMIN_LIST_STATE.users;
+    const isBusinessUsersTab = getActiveUserManagementTab() === 'business-users';
+
+    if (column === 'gender') {
+        return [
+            { value: 'all', label: '전체' },
+            { value: 'male', label: '남' },
+            { value: 'female', label: '여' },
+            { value: 'unknown', label: '미확인' }
+        ].map((option) => ({ ...option, selected: (state.gender || 'all') === option.value, apply: () => { state.gender = option.value; } }));
+    }
+
+    if (column === 'status') {
+        return [
+            { value: 'all', label: '전체' },
+            { value: 'active', label: '정상' },
+            { value: 'suspended', label: '정지' }
+        ].map((option) => ({ ...option, selected: (state.status || 'all') === option.value, apply: () => { state.status = option.value; } }));
+    }
+
+    const field = resolveAdminUserSortField(column);
+    if (!field) return [];
+    const labelsByField = {
+        id: ['번호 높은순', '번호 낮은순'],
+        loginId: ['아이디 역순 (ㅎ→ㄱ, Z→A)', '아이디순 (ㄱ→ㅎ, A→Z)'],
+        balance: isBusinessUsersTab ? ['스탬프 많은순', '스탬프 적은순'] : ['포인트 많은순', '포인트 적은순'],
+        created: ['가입일 최신순', '가입일 오래된순']
+    };
+    const [descLabel, ascLabel] = labelsByField[field];
+    const options = [
+        { value: `${field}-desc`, label: descLabel },
+        { value: `${field}-asc`, label: ascLabel }
+    ];
+    if (field === 'loginId') options.reverse();
+    if (field !== 'created') options.push({ value: 'created-desc', label: '정렬 해제 (기본: 가입일 최신순)', isReset: true });
+
+    return options.map((option) => ({
+        ...option,
+        selected: !option.isReset && state.sort === option.value,
+        apply: () => { state.sort = option.value; }
+    }));
+}
+
+function closeAdminUserHeaderMenu() {
+    const menu = document.getElementById('admin-user-header-menu');
+    if (menu) menu.remove();
+    document.querySelectorAll('#users-thead .admin-sortable-th[aria-expanded="true"]').forEach((th) => th.setAttribute('aria-expanded', 'false'));
+}
+
+function openAdminUserHeaderMenu(th) {
+    const column = th.dataset.userColumn;
+    const wasOpenForSameColumn = document.getElementById('admin-user-header-menu')?.dataset.column === column;
+    closeAdminUserHeaderMenu();
+    if (wasOpenForSameColumn) return;
+
+    const options = getAdminUserHeaderMenuOptions(column);
+    if (!options.length) return;
+
+    const menu = document.createElement('div');
+    menu.id = 'admin-user-header-menu';
+    menu.className = 'admin-header-menu';
+    menu.setAttribute('role', 'menu');
+    menu.dataset.column = column;
+    menu.innerHTML = options.map((option, index) => `
+        <button type="button" class="admin-header-menu__item${option.selected ? ' is-selected' : ''}" role="menuitemradio" aria-checked="${option.selected ? 'true' : 'false'}" data-option-index="${index}">
+            <span class="admin-header-menu__check" aria-hidden="true">${option.selected ? '✓' : ''}</span>${sanitizeHTML(option.label)}
+        </button>`).join('');
+
+    menu.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-option-index]');
+        if (!item) return;
+        const option = options[Number(item.dataset.optionIndex)];
+        closeAdminUserHeaderMenu();
+        if (!option) return;
+        option.apply();
+        ADMIN_LIST_STATE.users.page = 1;
+        renderAdminList('users');
+    });
+
+    document.body.appendChild(menu);
+    const rect = th.getBoundingClientRect();
+    const menuWidth = menu.offsetWidth;
+    const left = Math.min(Math.max(8, rect.left + window.scrollX), window.scrollX + document.documentElement.clientWidth - menuWidth - 8);
+    menu.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    menu.style.left = `${left}px`;
+    th.setAttribute('aria-expanded', 'true');
+    menu.querySelector('.admin-header-menu__item.is-selected, .admin-header-menu__item')?.focus();
+}
+
+function bindAdminUserListFilters() {
+    const thead = document.getElementById('users-thead');
+    if (!thead || thead.dataset.bound === 'true') return;
+
+    thead.querySelectorAll('.admin-sortable-th').forEach((th) => {
+        th.setAttribute('tabindex', '0');
+        th.setAttribute('aria-haspopup', 'menu');
+        th.setAttribute('aria-expanded', 'false');
+    });
+
+    thead.addEventListener('click', (event) => {
+        const th = event.target.closest('.admin-sortable-th');
+        if (!th) return;
+        event.stopPropagation();
+        openAdminUserHeaderMenu(th);
+    });
+    thead.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const th = event.target.closest('.admin-sortable-th');
+        if (!th) return;
+        event.preventDefault();
+        openAdminUserHeaderMenu(th);
+    });
+
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest('#admin-user-header-menu')) closeAdminUserHeaderMenu();
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeAdminUserHeaderMenu();
+    });
+    window.addEventListener('resize', closeAdminUserHeaderMenu);
+    thead.dataset.bound = 'true';
 }
 
 // 주민번호 뒷자리 첫 숫자(성별 식별 번호) 기준: 홀수 남성, 짝수 여성
