@@ -11,7 +11,11 @@ let isDevToolsBlocked = false;
 
 const isLocalEnvironment = () => window.MNMS_PUBLIC_CONFIG?.isLocalEnv === true;
 const isDevToolsBypassAllowed = () => window.MNMS_PUBLIC_CONFIG?.allowDevtools === true;
-const shouldBypassDevToolsProtection = () => isLocalEnvironment() || isDevToolsBypassAllowed();
+// 검색엔진 렌더러(Googlebot 등)는 콘솔을 수집하는 자동화 브라우저라 devtools-detector의 performanceChecker가
+// "개발자 도구 열림"으로 오탐합니다. 그러면 화면 전체가 차단 화면으로 바뀌어 색인할 본문이 사라지므로 크롤러는 제외합니다.
+const SEARCH_CRAWLER_USER_AGENT_PATTERN = /bot\b|bot\/|crawler|spider|slurp|google-inspectiontool|googleother|google-extended|mediapartners-google|adsbot|apis-google|feedfetcher|lighthouse|yeti\/|daum\/|daumoa|bingpreview|facebookexternalhit|kakaotalk-scrap/i;
+const isSearchCrawler = () => SEARCH_CRAWLER_USER_AGENT_PATTERN.test(String(window.navigator?.userAgent || ''));
+const shouldBypassDevToolsProtection = () => isLocalEnvironment() || isDevToolsBypassAllowed() || isSearchCrawler();
 
 const isAdminPage = () => {
   const { pathname } = window.location;

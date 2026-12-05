@@ -35,7 +35,7 @@ const COMMUNITY_BOARD_META = {
 };
 
 const routes = [
-  { path: '/', component: PageView, meta: { pageKey: 'index', title: '남성 유흥 커뮤니티 홈', description: '최저가 업소 추천, 실시간 인기 후기, 지역별 업소 정보를 한 번에 확인하세요.', keywords: ['남성 유흥 커뮤니티', '최저가 업소 추천', '업소 후기', '업소 정보', '실시간 인기글', HIDDEN_SEARCH_KEYWORD] } },
+  { path: '/', component: PageView, meta: { pageKey: 'index', title: '남성 유흥 커뮤니티 홈', description: '최저가 업소 추천, 실시간 인기 후기, 지역별 업소 정보를 한 번에 확인하세요.', keywords: ['미맨', '미드나잇맨즈', '미드나잇 맨즈', '남성 유흥 커뮤니티', '최저가 업소 추천', '업소 후기', '업소 정보', '실시간 인기글', HIDDEN_SEARCH_KEYWORD] } },
   { path: '/login', component: PageView, meta: { pageKey: 'login', title: '로그인', description: '미드나잇 맨즈 계정으로 로그인하고 커뮤니티 서비스를 이용하세요.', noindex: true } },
   { path: '/register', component: PageView, meta: { pageKey: 'register', title: '회원가입', description: '미드나잇 맨즈 회원가입으로 커뮤니티 활동을 시작하세요.', noindex: true } },
   { path: '/create', component: PageView, meta: { pageKey: 'create-post', title: '게시글 작성', description: '자유게시판, 후기, 질문 게시판에 새 글을 작성해보세요.', noindex: true } },
@@ -200,6 +200,7 @@ router.afterEach((to) => {
     isPartOf: {
       '@type': 'WebSite',
       name: SITE_NAME,
+      alternateName: ['미드나잇 맨즈', '미드나잇맨즈', '미맨', 'Midnight Mens'],
       url: window.location.origin
     }
   });

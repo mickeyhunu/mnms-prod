@@ -120,7 +120,7 @@ const SEO_PAGE_CONFIG = {
   '/': {
     title: '남성 유흥 커뮤니티 홈 | 미드나잇 맨즈',
     description: '최저가 업소 추천, 실시간 인기 후기, 지역별 업소 정보를 한 번에 확인하세요.',
-    keywords: ['남성 유흥 커뮤니티', '최저가 업소 추천', '업소 후기', '업소 정보', '실시간 인기글', HIDDEN_SEARCH_KEYWORD]
+    keywords: ['미맨', '미드나잇맨즈', '미드나잇 맨즈', '남성 유흥 커뮤니티', '최저가 업소 추천', '업소 후기', '업소 정보', '실시간 인기글', HIDDEN_SEARCH_KEYWORD]
   },
   '/community': {
     title: '유흥 소통 커뮤니티 | 미드나잇 맨즈',
@@ -455,6 +455,9 @@ function toIsoDate(value) {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+// 사이트 이름 검색(줄임말 "미맨" 포함)용 대체 이름입니다.
+const BRAND_ALTERNATE_NAMES = ['미드나잇 맨즈', '미드나잇맨즈', '미맨', 'Midnight Mens'];
+
 function buildStructuredData(seo) {
   const websiteId = `${SITE_ORIGIN}/#website`;
   const organizationId = `${SITE_ORIGIN}/#organization`;
@@ -465,7 +468,7 @@ function buildStructuredData(seo) {
       '@type': 'WebSite',
       '@id': websiteId,
       name: "Midnight Men's",
-      alternateName: '미드나잇 맨즈',
+      alternateName: BRAND_ALTERNATE_NAMES,
       url: `${SITE_ORIGIN}/`,
       inLanguage: 'ko-KR',
       publisher: { '@id': organizationId }
@@ -474,7 +477,7 @@ function buildStructuredData(seo) {
       '@type': 'Organization',
       '@id': organizationId,
       name: "Midnight Men's",
-      alternateName: '미드나잇 맨즈',
+      alternateName: BRAND_ALTERNATE_NAMES,
       url: `${SITE_ORIGIN}/`,
       logo: { '@type': 'ImageObject', url: DEFAULT_SHARE_IMAGE_URL }
     },
