@@ -1947,18 +1947,18 @@ async function getMyBannerAds(req, res, next) {
       getBusinessProfileByUserId(req.user.id),
       bannerAuctionModel.listMyRecentBids(req.user.id)
     ]);
-    const currentMonth = bannerAuctionModel.getCurrentMonthKey();
+    const exposingPeriodKeys = bannerAuctionModel.getExposingPeriodKeys();
 
     return res.json({
       content: {
         ...overview,
         placements: Object.values(bannerAuctionModel.BANNER_AUCTION_PLACEMENTS),
-        // 이번 달 낙찰되어 노출 중인 위치 (상품 카드 '활성화 중' 표시용, LIVE는 매장 무관)
+        // 이번 주(전환 기간엔 이번 달 월 경매 포함) 낙찰되어 노출 중인 위치 (상품 카드 '활성화 중' 표시용, LIVE는 매장 무관)
         exposedPlacements: [...new Set(recentBids
-          .filter((bid) => bid.targetMonth === currentMonth && bid.status === 'WON' && !bid.isHidden)
+          .filter((bid) => exposingPeriodKeys.includes(bid.targetMonth) && bid.status === 'WON' && !bid.isHidden)
           .map((bid) => bid.placement))],
         stores,
-        // 다음 달 LIVE 입찰이 있는 매장 (매장 선택 목록의 '입찰중/낙찰' 표시용)
+        // 다음 주 LIVE 입찰이 있는 매장 (매장 선택 목록의 '입찰중/낙찰' 표시용)
         myLiveBidStores: recentBids
           .filter((bid) => bid.placement === 'LIVE' && bid.targetMonth === overview.upcoming.targetMonth)
           .map((bid) => ({ storeNo: bid.storeNo, status: bid.status, bidStamps: bid.bidStamps })),
@@ -1988,6 +1988,36 @@ async function placeMyBannerAdBid(req, res, next) {
     });
     const totalStamps = await getUserStampBalance(req.user.id, STAMP_TYPES.BUSINESS);
     return res.json({ success: true, message: `스탬프 ${result.chargedStamps}개로 입찰이 완료되었습니다.`, totalStamps });
+  } catch (error) {
+    return sendBannerAdError(error, res, next);
+  }
+}
+
+// 배너광고 자동입찰 켜기/끄기 (켤 때 입찰 기간이면 이번 주차에 바로 입찰)
+async function setMyBannerAdAutoBid(req, res, next) {
+  try {
+    const placement = String(req.body?.placement || '').trim().toUpperCase();
+    const enabled = Boolean(req.body?.enabled);
+    if (enabled) {
+      const businessProfile = await getBusinessProfileByUserId(req.user.id);
+      if (!isBusinessProfileRegisteredForAdActivation(businessProfile)) {
+        return res.status(400).json({ message: '사업자정보 승인과 업체광고프로필 등록이 완료되어야 자동입찰을 설정할 수 있습니다.' });
+      }
+    }
+    const store = await resolveBannerAdStore(placement, req.body?.storeNo, { requireLiveVisible: enabled });
+    const result = await bannerAuctionModel.setAutoBid({
+      ownerUserId: req.user.id,
+      placement,
+      storeNo: store.storeNo,
+      storeName: store.storeName,
+      enabled,
+      bidStamps: Number(req.body?.bidStamps)
+    });
+    const totalStamps = await getUserStampBalance(req.user.id, STAMP_TYPES.BUSINESS);
+    const message = enabled
+      ? `매주 ${result.autoBid?.bidStamps}스탬프 자동입찰이 설정되었습니다.${result.placedNow ? ' 이번 주차 입찰도 함께 완료되었습니다.' : ''}`
+      : '자동입찰이 해제되었습니다. 이미 넣은 이번 주차 입찰은 그대로 유지됩니다.';
+    return res.json({ success: true, message, autoBid: result.autoBid, totalStamps });
   } catch (error) {
     return sendBannerAdError(error, res, next);
   }
@@ -2087,6 +2117,7 @@ module.exports = {
   getMyBannerAds,
   placeMyBannerAdBid,
   cancelMyBannerAdBid,
+  setMyBannerAdAutoBid,
   getMyBannerAdCreatives,
   saveMyBannerAdCreative,
   withdrawMyAccount

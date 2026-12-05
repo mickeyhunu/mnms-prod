@@ -1269,7 +1269,7 @@ async function initDatabase() {
       business_ad_id BIGINT NULL,
       placement ENUM('HOME','COMMUNITY','LIVE') NOT NULL,
       store_no INT NOT NULL DEFAULT 0,
-      target_month CHAR(7) NOT NULL,
+      target_month VARCHAR(10) NOT NULL,
       bid_stamps INT NOT NULL,
       bid_updated_at DATETIME(3) NOT NULL,
       status ENUM('BIDDING','WON','LOST','CANCELED') NOT NULL DEFAULT 'BIDDING',
@@ -1281,6 +1281,27 @@ async function initDatabase() {
       UNIQUE KEY uk_banner_ad_bids_owner_slot_month (owner_user_id, placement, store_no, target_month),
       INDEX idx_banner_ad_bids_slot_month_status (placement, store_no, target_month, status),
       CONSTRAINT fk_banner_ad_bids_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  // 월 경매('YYYY-MM') → 주 경매('YYYY-MM-DD', 노출 주 월요일) 전환: 기간 키 길이 확장
+  await pool.query('ALTER TABLE banner_ad_bids MODIFY COLUMN target_month VARCHAR(10) NOT NULL');
+
+  // 배너광고 자동입찰: 위치(LIVE는 매장)별로 매주 입찰이 열리면 정해둔 스탬프로 자동 입찰
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS banner_ad_auto_bids (
+      owner_user_id BIGINT NOT NULL,
+      placement ENUM('HOME','COMMUNITY','LIVE') NOT NULL,
+      store_no INT NOT NULL DEFAULT 0,
+      bid_stamps INT NOT NULL,
+      is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+      last_applied_week VARCHAR(10) NULL,
+      last_result VARCHAR(255) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (owner_user_id, placement, store_no),
+      INDEX idx_banner_ad_auto_bids_enabled (is_enabled, last_applied_week),
+      CONSTRAINT fk_banner_ad_auto_bids_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 

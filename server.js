@@ -33,7 +33,12 @@ const postModel = require('./src/backend/models/postModel');
 const liveModel = require('./src/backend/models/liveModel');
 const { startLiveHistoryScheduler } = require('./src/backend/utils/liveHistoryScheduler');
 const { startBusinessAdRenewalScheduler, startBusinessAdJumpScheduleScheduler } = adminModel;
-const { startBannerAuctionSettleScheduler } = require('./src/backend/models/bannerAuctionModel');
+const { startBannerAuctionSettleScheduler, setLiveStoreBiddableChecker } = require('./src/backend/models/bannerAuctionModel');
+// LIVE 배너 자동입찰은 PLAY LIVE 에 노출 중인 매장에만 넣는다.
+setLiveStoreBiddableChecker(async (storeNo) => {
+  const stores = await liveModel.listLiveVisibleStores();
+  return stores.some((store) => Number(store.storeNo) === Number(storeNo));
+});
 const { createSeoSlugWithId } = require('./src/backend/utils/seoSlug');
 const { ensureS3BucketExists, isS3UploadEnabled, s3BucketName } = require('./src/backend/config/s3');
 

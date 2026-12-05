@@ -2776,6 +2776,17 @@
 .banner-ad-cancel-btn:hover:not(:disabled),
 .banner-ad-cancel-btn:focus-visible:not(:disabled) { border-color: #94a3b8; background: #f8fafc; }
 .banner-ad-cancel-btn:disabled { cursor: not-allowed; opacity: 0.55; }
+/* 배너광고 자동입찰 */
+.banner-ad-autobid { margin-top: 16px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.banner-ad-autobid.is-on { border-color: #20c997; background: #f0fdf8; }
+.banner-ad-autobid__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.banner-ad-autobid__state { padding: 3px 10px; border-radius: 999px; background: #adb5bd; color: #fff; font-size: 12px; font-weight: 700; }
+.banner-ad-autobid.is-on .banner-ad-autobid__state { background: #20c997; }
+.banner-ad-autobid__desc { margin: 8px 0 10px; color: #64748b; font-size: 13px; line-height: 1.5; }
+.banner-ad-autobid__row { display: flex; gap: 8px; align-items: stretch; }
+.banner-ad-autobid__row .form-control { flex: 1 1 auto; min-width: 0; }
+.banner-ad-autobid__row .banner-ad-cancel-btn { flex: 0 0 auto; width: auto; min-height: 44px; }
+.banner-ad-autobid__result { margin: 8px 0 0; color: #475569; font-size: 12px; }
 .banner-ad-creative-status { display: grid; gap: 8px; margin-bottom: 14px; }
 .banner-ad-creative-status .btn { justify-self: start; }
 .banner-ad-result .btn { display: inline-flex; margin-top: 8px; }

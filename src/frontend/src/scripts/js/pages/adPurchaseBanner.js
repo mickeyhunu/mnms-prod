@@ -1,5 +1,5 @@
 /**
- * 파일 역할: ad-purchase 페이지 배너광고 탭에서 위치별(홈 상단/커뮤니티 상단/LIVE 하단) 월 경매 입찰·취소와 확정 순서 조회를 처리하는 스크립트 파일.
+ * 파일 역할: ad-purchase 페이지 배너광고 탭에서 위치별(홈 상단/커뮤니티 상단/LIVE 하단) 주 단위(월~일) 경매 입찰·취소와 확정 순서 조회를 처리하는 스크립트 파일.
  * 배너 이미지/링크 설정은 배너광고 관리(/banner-ad-management) 페이지에서 한다.
  */
 (() => {
@@ -34,9 +34,9 @@
     const NONE_BADGE_IMAGE = '/src/assets/ad-plan-badges/none-badge.png';
     // 서버 설정을 받기 전 기본값 (로딩 전 카드 표시용, 실제 값은 /users/me/banner-ads 응답의 placements)
     const DEFAULT_PLACEMENTS = {
-        HOME: { code: 'HOME', label: '홈 상단', slotCount: 20, minBidStamps: 10 },
-        COMMUNITY: { code: 'COMMUNITY', label: '커뮤니티 상단', slotCount: 20, minBidStamps: 15 },
-        LIVE: { code: 'LIVE', label: 'LIVE 하단', slotCount: 10, minBidStamps: 20 }
+        HOME: { code: 'HOME', label: '홈 상단', slotCount: 20, minBidStamps: 2 },
+        COMMUNITY: { code: 'COMMUNITY', label: '커뮤니티 상단', slotCount: 20, minBidStamps: 3 },
+        LIVE: { code: 'LIVE', label: 'LIVE 하단', slotCount: 10, minBidStamps: 4 }
     };
     const PLACEMENT_EXPOSURE_TEXT = {
         HOME: '홈 화면 최상단 슬라이드 배너에 노출 (5초마다 자동 전환)',
@@ -68,9 +68,15 @@
     };
     // 마감/종료 시각(다음 날 00:00)은 사용자에게 "전날 23:59"로 보여준다.
     const formatEndMinute = (value) => formatKoreaDateTime(new Date(new Date(value).getTime() - 60 * 1000));
-    const formatMonthLabel = (monthKey) => {
-        const [year, month] = String(monthKey || '').split('-');
-        return year && month ? `${year}년 ${Number(month)}월` : '-';
+    // 기간 키: 'YYYY-MM-DD'(노출 주 월요일) → "12월 14일~20일 주간", 예전 월 키 'YYYY-MM' → "2026년 12월"
+    const formatPeriodLabel = (periodKey) => {
+        const [year, month, day] = String(periodKey || '').split('-').map(Number);
+        if (!year || !month) return '-';
+        if (!day) return `${year}년 ${month}월`;
+        const start = new Date(Date.UTC(year, month - 1, day));
+        const end = new Date(start.getTime() + 6 * 86400000);
+        const endText = end.getUTCMonth() === start.getUTCMonth() ? `${end.getUTCDate()}일` : `${end.getUTCMonth() + 1}월 ${end.getUTCDate()}일`;
+        return `${month}월 ${day}일~${endText} 주간`;
     };
     const formatRemaining = (value) => {
         const diff = new Date(value).getTime() - Date.now();
@@ -94,7 +100,7 @@
             if (banner?.isHidden) statusTitle.textContent = `${label} 배너가 관리자에 의해 노출 중지되었습니다${banner.hiddenReason ? ` (사유: ${banner.hiddenReason})` : ''}`;
             else statusTitle.textContent = banner
                 ? `${label} 배너가 노출 중입니다 (${banner.finalRank}위)`
-                : `이번 달 노출 중인 ${label} 배너가 없습니다`;
+                : `이번 주 노출 중인 ${label} 배너가 없습니다`;
         }
         if (startDate) startDate.textContent = banner ? formatKoreaDateTime(data.currentPeriod.startAt) : '-';
         if (expireDate) expireDate.textContent = banner ? formatEndMinute(data.currentPeriod.endAt) : '-';
@@ -112,7 +118,7 @@
         const items = [
             ['선택한 상품', `${placement.label} 배너${storeName ? ` (${sanitizeHTML(storeName)})` : ''}`],
             ['입찰 상태', isBidding ? '입찰 진행중' : '입찰 마감 · 노출순서 확정'],
-            ['노출 기간', `${formatMonthLabel(upcoming.targetMonth)} 1일 ~ 말일`],
+            ['노출 기간', `${formatKoreaDateTime(upcoming.exposureStartAt, { hour: undefined, minute: undefined })} ~ ${formatKoreaDateTime(new Date(new Date(upcoming.exposureEndAt).getTime() - 60 * 1000), { hour: undefined, minute: undefined })} (월~일)`],
             ['입찰 마감', isBidding ? `${formatEndMinute(upcoming.bidCloseAt)}까지 (${formatRemaining(upcoming.bidCloseAt)})` : '마감됨'],
             ['최소 입찰', `스탬프 ${placement.minBidStamps}개`],
             ['노출 슬롯', `${placement.slotCount}개`],
@@ -163,13 +169,36 @@
         `;
     };
 
+    // 자동입찰: 업체광고 자동연장처럼 매주 입찰이 열리면 정해둔 스탬프로 자동 입찰
+    const renderAutoBidPanel = (data) => {
+        const { placement, autoBid, myBid, creative } = data;
+        if (!data.canBid || !creative?.imageUrl) return '';
+        const isOn = Boolean(autoBid?.isEnabled);
+        const defaultStamps = Math.max(placement.minBidStamps, Number(autoBid?.bidStamps || 0), Number(myBid?.bidStamps || 0));
+        const lastResult = autoBid?.lastResult ? `<p class="banner-ad-autobid__result">최근 결과: ${sanitizeHTML(autoBid.lastResult)}</p>` : '';
+        return `
+            <div class="banner-ad-autobid${isOn ? ' is-on' : ''}">
+                <div class="banner-ad-autobid__head">
+                    <b>🔁 매주 자동입찰</b>
+                    <span class="banner-ad-autobid__state">${isOn ? `ON · 매주 ${Number(autoBid.bidStamps).toLocaleString('ko-KR')}스탬프` : 'OFF'}</span>
+                </div>
+                <p class="banner-ad-autobid__desc">매주 월요일 00:00 입찰이 열리면 설정한 스탬프로 자동 입찰합니다. 스탬프가 부족하거나 배너 이미지가 없으면 자동입찰이 꺼집니다.</p>
+                <div class="banner-ad-autobid__row">
+                    <input type="number" class="form-control" id="ad-banner-autobid-stamps" min="${placement.minBidStamps}" step="1" value="${defaultStamps}" inputmode="numeric" aria-label="자동입찰 스탬프">
+                    <button type="button" class="banner-ad-cancel-btn" id="ad-banner-autobid-save">${isOn ? '금액 변경' : '자동입찰 켜기'}</button>
+                    ${isOn ? '<button type="button" class="banner-ad-cancel-btn" id="ad-banner-autobid-off">끄기</button>' : ''}
+                </div>
+                ${lastResult}
+            </div>`;
+    };
+
     const renderConfirmedOrder = (data) => {
         const { myBid, placement } = data;
         const resultText = myBid?.status === 'WON'
             ? `<p class="banner-ad-result banner-ad-result--won">낙찰되었습니다. 노출 순서 <b>${myBid.finalRank}위</b> / ${placement.slotCount}슬롯</p>`
             : (myBid?.status === 'LOST'
                 ? `<p class="banner-ad-result banner-ad-result--lost">미낙찰되어 입찰 스탬프 ${myBid.bidStamps}개가 환불되었습니다.</p>`
-                : '<p class="banner-ad-result">이번 달 입찰이 마감되었습니다. 다음 달 1일부터 다시 입찰할 수 있습니다.</p>');
+                : '<p class="banner-ad-result">이번 주 입찰이 마감되었습니다. 다음 주 월요일 00:00부터 다음 주차 입찰을 할 수 있습니다.</p>');
         const creativeHint = myBid?.status === 'WON' ? renderCreativeStatus(data.creative) : '';
         return `${resultText}${creativeHint}`;
     };
@@ -282,7 +311,7 @@
             if (running) tab.setAttribute('aria-label', `${config.label} 배너, 현재 노출 중`);
             else tab.removeAttribute('aria-label');
             const cost = tab.querySelector('[data-banner-min-bid]');
-            if (cost && config) cost.textContent = `${config.minBidStamps}스탬프 / 1개월`;
+            if (cost && config) cost.textContent = `${config.minBidStamps}스탬프 / 1주`;
         });
 
         const config = state.placementConfigs[state.placement];
@@ -291,7 +320,7 @@
             featureList.innerHTML = [
                 PLACEMENT_EXPOSURE_TEXT[state.placement],
                 `${state.placement === 'LIVE' ? '매장당 ' : ''}${config.slotCount}개 슬롯, 입찰 스탬프 순으로 노출 순서 결정`,
-                `최소 ${config.minBidStamps}스탬프부터 입찰, 매월 1일~말일 한 달간 노출`,
+                `최소 ${config.minBidStamps}스탬프부터 입찰, 매주 월요일~일요일 1주일간 노출`,
                 '입찰 스탬프가 같으면 먼저 입찰한 업체 우선',
                 '미낙찰·입찰 취소 시 스탬프 전액 환불'
             ].map((text) => `<li class="is-enabled">${text}</li>`).join('');
@@ -317,7 +346,7 @@
         renderAuctionInfo(data);
         bidBody.innerHTML = state.placement === 'LIVE' && !data.storeNo
             ? '<p class="banner-ad-empty">매장을 선택해주세요.</p>'
-            : (isBidding ? renderBidForm(data) : renderConfirmedOrder(data));
+            : `${isBidding ? renderBidForm(data) : renderConfirmedOrder(data)}${renderAutoBidPanel(data)}`;
         updateBidChargeHelp();
     };
 
@@ -368,7 +397,7 @@
         const data = state.data;
         const bidStamps = Number(document.getElementById('ad-banner-bid-stamps')?.value || 0);
         const charge = Math.max(0, bidStamps - (data.myBid?.bidStamps || 0));
-        if (!window.confirm(`${formatMonthLabel(data.upcoming.targetMonth)} ${data.placement.label} 배너에 ${bidStamps}스탬프로 입찰합니다.\n지금 ${charge}스탬프가 차감되며, 미낙찰 시 전액 환불됩니다.`)) {
+        if (!window.confirm(`${formatPeriodLabel(data.upcoming.targetMonth)} ${data.placement.label} 배너에 ${bidStamps}스탬프로 입찰합니다.\n지금 ${charge}스탬프가 차감되며, 미낙찰 시 전액 환불됩니다.`)) {
             render();
             return;
         }
@@ -392,6 +421,35 @@
             storeNo: state.placement === 'LIVE' ? state.data.storeNo : null
         });
         alert(response?.message || '입찰이 취소되었습니다.');
+        notifyStampsChanged(response?.totalStamps);
+        await load();
+    });
+
+    const saveAutoBid = (enabled) => withSubmitting(async () => {
+        const data = state.data;
+        const bidStamps = Number(document.getElementById('ad-banner-autobid-stamps')?.value || 0);
+        if (enabled) {
+            const willBidNow = data.upcoming.status === 'BIDDING' && !data.myBid;
+            const confirmText = `${data.placement.label} 배너를 매주 ${bidStamps}스탬프로 자동입찰합니다.
+매주 월요일 00:00 입찰이 열리면 스탬프가 차감되며, 미낙찰 시 전액 환불됩니다.`
+                + (willBidNow ? `
+
+지금 ${formatPeriodLabel(data.upcoming.targetMonth)} 입찰도 ${bidStamps}스탬프로 바로 진행됩니다.` : '');
+            if (!window.confirm(confirmText)) {
+                render();
+                return;
+            }
+        } else if (!window.confirm('자동입찰을 끌까요? 이미 넣은 이번 주차 입찰은 그대로 유지됩니다.')) {
+            render();
+            return;
+        }
+        const response = await APIClient.put('/users/me/banner-ads/auto-bid', {
+            placement: state.placement,
+            storeNo: state.placement === 'LIVE' ? data.storeNo : null,
+            enabled,
+            bidStamps
+        });
+        alert(response?.message || (enabled ? '자동입찰이 설정되었습니다.' : '자동입찰이 해제되었습니다.'));
         notifyStampsChanged(response?.totalStamps);
         await load();
     });
@@ -447,8 +505,12 @@
     section.addEventListener('click', (event) => {
         const target = event.target;
         if (!(target instanceof HTMLElement)) return;
-        if (target.id === 'ad-banner-bid-submit') submitBid();
-        else if (target.id === 'ad-banner-bid-cancel') cancelBid();
+        const actionTarget = target.closest('button[id]');
+        const actionId = actionTarget?.id || target.id;
+        if (actionId === 'ad-banner-bid-submit') submitBid();
+        else if (actionId === 'ad-banner-bid-cancel') cancelBid();
+        else if (actionId === 'ad-banner-autobid-save') saveAutoBid(true);
+        else if (actionId === 'ad-banner-autobid-off') saveAutoBid(false);
     });
 
     section.addEventListener('input', (event) => {

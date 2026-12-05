@@ -274,23 +274,35 @@ function applyStampEventStatusBadge(isEnabled, pendingCount = 0) {
         : (isEnabled ? 'mypage-status-badge--registered' : 'mypage-status-badge--unregistered'));
 }
 
-function renderAdActivationStatus(ad) {
+// 광고 활성화: 업(업체광고) | 조(조각제휴광고) | 배(배너광고) 중 지금 노출 중인 항목만 초록색
+const AD_ACTIVATION_PART_LABELS = { BUSINESS: '업체광고', PIECE: '조각제휴광고', BANNER: '배너광고' };
+
+async function fetchIsBannerAdExposing() {
+    try {
+        const response = await APIClient.get('/users/me/banner-ads', { placement: 'HOME' });
+        const exposedPlacements = response?.content?.exposedPlacements ?? response?.exposedPlacements;
+        return Array.isArray(exposedPlacements) && exposedPlacements.length > 0;
+    } catch (error) {
+        return false;
+    }
+}
+
+function renderAdActivationStatus(ad, { isBannerActive = false } = {}) {
     const badge = document.getElementById('mypage-ad-activation-status');
     if (!badge) return;
 
-    const isVisible = Boolean(Number(ad?.isCurrentlyVisible || 0));
-    const autoRenewEnabled = Boolean(Number(ad?.isActive || 0));
-
-    badge.classList.remove('mypage-status-badge--registered', 'mypage-status-badge--pending', 'mypage-status-badge--unregistered');
-
-    if (!isVisible) {
-        badge.textContent = '비활성화';
-        badge.classList.add('mypage-status-badge--unregistered');
-        return;
-    }
-
-    badge.textContent = autoRenewEnabled ? '자동연장' : '활성화';
-    badge.classList.add('mypage-status-badge--registered');
+    const activeByPart = {
+        BUSINESS: Boolean(Number(ad?.isCurrentlyVisible || 0)),
+        PIECE: Boolean(Number(ad?.isPieceCurrentlyVisible || 0)),
+        BANNER: Boolean(isBannerActive)
+    };
+    const labels = [];
+    badge.querySelectorAll('[data-ad-activation-part]').forEach((part) => {
+        const key = part.dataset.adActivationPart;
+        part.classList.toggle('is-registered', activeByPart[key]);
+        labels.push(`${AD_ACTIVATION_PART_LABELS[key]} ${activeByPart[key] ? '활성화' : '비활성화'}`);
+    });
+    badge.setAttribute('aria-label', `광고 활성화 현황: ${labels.join(', ')}`);
 }
 
 function renderBusinessInfoStatusBadge({ registrationStatus, approvalStatus, rejectionReason } = {}) {
@@ -333,10 +345,10 @@ async function renderBusinessProfileStatuses() {
         adStatus = normalizeRegistrationStatus(existingAd?.registrationStatus);
         if (adStatus === 'unregistered' && hasCompleteAdProfile(existingAd)) adStatus = 'registered';
         stampEventEnabled = Boolean(Number(existingAd?.useStampEvent || existingAd?.useVisitVerification || 0));
-        renderAdActivationStatus(existingAd);
+        renderAdActivationStatus(existingAd, { isBannerActive: await fetchIsBannerAdExposing() });
     } catch (error) {
         adStatus = 'unregistered';
-        renderAdActivationStatus(null);
+        renderAdActivationStatus(null, { isBannerActive: await fetchIsBannerAdExposing() });
     }
 
     try {

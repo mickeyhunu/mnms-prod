@@ -2738,9 +2738,15 @@ const BANNER_AUCTION_PLACEMENT_LABELS = { HOME: '홈 상단', COMMUNITY: '커뮤
 const BANNER_AUCTION_STATUS_LABELS = { BIDDING: '입찰중', WON: '낙찰', LOST: '미낙찰', CANCELED: '취소' };
 const BANNER_AUCTION_PHASE_LABELS = { NOT_OPEN: '입찰 전', BIDDING: '입찰 진행중', CLOSED: '마감 · 순서 확정', EXPOSING: '노출중', ENDED: '종료' };
 
-function formatBannerAuctionMonth(monthKey) {
-    const [year, month] = String(monthKey || '').split('-');
-    return year && month ? `${year}년 ${Number(month)}월` : '-';
+// 기간 키: 'YYYY-MM-DD'(노출 주 월요일) 또는 예전 월 키 'YYYY-MM'
+function formatBannerAuctionMonth(periodKey) {
+    const [year, month, day] = String(periodKey || '').split('-').map(Number);
+    if (!year || !month) return '-';
+    if (!day) return `${year}년 ${month}월 (월 경매)`;
+    const start = new Date(Date.UTC(year, month - 1, day));
+    const end = new Date(start.getTime() + 6 * 86400000);
+    const endText = end.getUTCMonth() === start.getUTCMonth() ? `${end.getUTCDate()}일` : `${end.getUTCMonth() + 1}월 ${end.getUTCDate()}일`;
+    return `${year}년 ${month}월 ${day}일~${endText}`;
 }
 
 function formatBannerAuctionDateTime(value, { minusMinute = false } = {}) {
@@ -2801,9 +2807,10 @@ function renderBannerAuctionFilters(data) {
     const state = BANNER_AUCTION_ADMIN_STATE;
     const monthSelect = document.getElementById('banner-auction-month');
     if (monthSelect) {
-        monthSelect.innerHTML = (data.months || []).map((month) => (
-            `<option value="${sanitizeHTML(month)}" ${month === data.targetMonth ? 'selected' : ''}>${formatBannerAuctionMonth(month)}</option>`
-        )).join('');
+        monthSelect.innerHTML = (data.months || []).map((period) => {
+            const value = typeof period === 'string' ? period : period?.value;
+            return `<option value="${sanitizeHTML(value)}" ${value === data.targetMonth ? 'selected' : ''}>${formatBannerAuctionMonth(value)}</option>`;
+        }).join('');
     }
     const placementSelect = document.getElementById('banner-auction-placement');
     if (placementSelect) placementSelect.value = state.placement;

@@ -313,7 +313,7 @@ export const adminTemplate = `
                     <div class="admin-list-toolbar banner-auction-toolbar">
                         <p class="admin-list-toolbar__meta">총 <strong id="banner-auction-total">0</strong>건 <span class="banner-auction-phase" id="banner-auction-phase"></span></p>
                         <div class="banner-auction-filters">
-                            <select id="banner-auction-month" class="form-control" aria-label="대상 월"></select>
+                            <select id="banner-auction-month" class="form-control" aria-label="대상 기간"></select>
                             <select id="banner-auction-placement" class="form-control" aria-label="위치">
                                 <option value="">전체 위치</option>
                                 <option value="HOME">홈 상단</option>

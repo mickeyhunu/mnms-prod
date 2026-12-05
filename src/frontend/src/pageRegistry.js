@@ -895,7 +895,7 @@ const pageRegistry = {
                     <div class="ad-management-section-title-row">
                         <div>
                             <h2 id="ad-banner-product-title">상품 선택</h2>
-                            <p>배너가 노출될 위치를 선택하세요. 매월 1일부터 말일까지 한 달간 노출됩니다.</p>
+                            <p>배너가 노출될 위치를 선택하세요. 매주 월요일부터 일요일까지 1주일간 노출됩니다.</p>
                         </div>
                     </div>
                     <div class="ad-product-grid" role="tablist" aria-label="배너 위치 선택" id="ad-banner-placement-tabs">
@@ -904,21 +904,21 @@ const pageRegistry = {
                             <strong>홈 상단</strong>
                             <span class="ad-product-divider"></span>
                             <span class="ad-product-radio" aria-hidden="true"></span>
-                            <span class="ad-product-cost"><small>최소 입찰</small><b data-banner-min-bid>10스탬프 / 1개월</b></span>
+                            <span class="ad-product-cost"><small>최소 입찰</small><b data-banner-min-bid>2스탬프 / 1주</b></span>
                         </button>
                         <button type="button" class="ad-product-card" data-banner-placement="COMMUNITY" role="tab" aria-selected="false">
                             <img src="/src/assets/ad-plan-badges/community-banner-badge.png" alt="COMMUNITY" class="ad-product-badge">
                             <strong>커뮤니티 상단</strong>
                             <span class="ad-product-divider"></span>
                             <span class="ad-product-radio" aria-hidden="true"></span>
-                            <span class="ad-product-cost"><small>최소 입찰</small><b data-banner-min-bid>15스탬프 / 1개월</b></span>
+                            <span class="ad-product-cost"><small>최소 입찰</small><b data-banner-min-bid>3스탬프 / 1주</b></span>
                         </button>
                         <button type="button" class="ad-product-card" data-banner-placement="LIVE" role="tab" aria-selected="false">
                             <img src="/src/assets/ad-plan-badges/live-banner-badge.png" alt="LIVE" class="ad-product-badge">
                             <strong>LIVE 하단</strong>
                             <span class="ad-product-divider"></span>
                             <span class="ad-product-radio" aria-hidden="true"></span>
-                            <span class="ad-product-cost"><small>최소 입찰</small><b data-banner-min-bid>20스탬프 / 1개월</b></span>
+                            <span class="ad-product-cost"><small>최소 입찰</small><b data-banner-min-bid>4스탬프 / 1주</b></span>
                         </button>
                     </div>
                     <div class="banner-ad-store-picker hidden" id="ad-banner-store-row">
@@ -957,7 +957,7 @@ const pageRegistry = {
                             <dl id="ad-banner-auction-info"></dl>
                         </article>
                     </div>
-                    <p class="ad-management-safe-note"><span aria-hidden="true">📌</span><b>배너광고 경매 안내</b><br>매월 1일~말일 노출되며, 노출 전달 말일 전날 23:59에 입찰이 마감되고 말일에 노출순서가 확정됩니다.<br>노출순서는 입찰 스탬프가 높은 순이며, 같으면 먼저 입찰한 업체가 앞입니다.<br>입찰 스탬프는 입찰 즉시 차감되고 입찰 취소·미낙찰 시 전액 환불됩니다. 입찰가는 올리기만 할 수 있습니다.<br>배너 이미지와 이동 링크는 배너광고 관리에서 위치별로 설정합니다.</p>
+                    <p class="ad-management-safe-note"><span aria-hidden="true">📌</span><b>배너광고 경매 안내</b><br>매주 월요일~일요일 노출되며, 노출 전주 토요일 23:59에 입찰이 마감되고 일요일에 노출순서가 확정됩니다.<br>최소 입찰은 홈 상단 2스탬프, 커뮤니티 상단 3스탬프, LIVE 하단 4스탬프이며, 매주 새로 경매합니다. 자동입찰을 켜두면 매주 월요일 00:00에 설정한 스탬프로 자동 입찰됩니다.<br>노출순서는 입찰 스탬프가 높은 순이며, 같으면 먼저 입찰한 업체가 앞입니다.<br>입찰 스탬프는 입찰 즉시 차감되고 입찰 취소·미낙찰 시 전액 환불됩니다. 입찰가는 올리기만 할 수 있습니다.<br>배너 이미지와 이동 링크는 배너광고 관리에서 위치별로 설정합니다.</p>
                 </section>
                 </div>
 
@@ -2001,7 +2001,11 @@ const pageRegistry = {
                         <a class="mypage-link-item" href="/ad-purchase">
                             <span>광고 활성화</span>
                             <span class="mypage-ad-activation-status-wrap" id="mypage-ad-activation-status-wrap">
-                                <span id="mypage-ad-activation-status" class="mypage-status-badge mypage-status-badge--unregistered">비활성화</span>
+                                <span id="mypage-ad-activation-status" class="mypage-status-badge mypage-segment-status" aria-label="광고 활성화 현황">
+                                    <span class="mypage-segment-status__part" data-ad-activation-part="BUSINESS">업</span>
+                                    <span class="mypage-segment-status__part" data-ad-activation-part="PIECE">조</span>
+                                    <span class="mypage-segment-status__part" data-ad-activation-part="BANNER">배</span>
+                                </span>
                             </span>
                         </a>
                         <a class="mypage-link-item" href="/jump-management"><span>점프 관리</span></a>
@@ -2011,10 +2015,10 @@ const pageRegistry = {
                         </a>
                         <a class="mypage-link-item" href="/banner-ad-management">
                             <span>배너광고 관리</span>
-                            <span id="mypage-banner-ad-status" class="mypage-status-badge mypage-banner-ad-status" aria-label="배너 이미지 등록 현황">
-                                <span class="mypage-banner-ad-status__part" data-banner-placement="HOME">홈</span>
-                                <span class="mypage-banner-ad-status__part" data-banner-placement="COMMUNITY">커</span>
-                                <span class="mypage-banner-ad-status__part" data-banner-placement="LIVE">라</span>
+                            <span id="mypage-banner-ad-status" class="mypage-status-badge mypage-segment-status" aria-label="배너 이미지 등록 현황">
+                                <span class="mypage-segment-status__part" data-banner-placement="HOME">홈</span>
+                                <span class="mypage-segment-status__part" data-banner-placement="COMMUNITY">커</span>
+                                <span class="mypage-segment-status__part" data-banner-placement="LIVE">라</span>
                             </span>
                         </a>
                         <a class="mypage-link-item" href="/business-management">
