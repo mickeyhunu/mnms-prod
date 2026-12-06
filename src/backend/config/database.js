@@ -1295,6 +1295,7 @@ async function initDatabase() {
       store_no INT NOT NULL DEFAULT 0,
       bid_stamps INT NOT NULL,
       is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+      enabled_at DATETIME(3) NULL,
       last_applied_week VARCHAR(10) NULL,
       last_result VARCHAR(255) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1304,6 +1305,8 @@ async function initDatabase() {
       CONSTRAINT fk_banner_ad_auto_bids_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  // 자동입찰을 (다시) 켠 시각: 같은 스탬프 자동입찰끼리는 먼저 켠 업체가 앞 순서
+  await ensureColumn(pool, 'banner_ad_auto_bids', 'enabled_at', 'ALTER TABLE banner_ad_auto_bids ADD COLUMN enabled_at DATETIME(3) NULL AFTER is_enabled');
 
   // 관리자 노출 중지 (부적절한 배너를 순위는 유지한 채 숨김)
   await ensureColumn(pool, 'banner_ad_bids', 'is_hidden', 'ALTER TABLE banner_ad_bids ADD COLUMN is_hidden TINYINT(1) NOT NULL DEFAULT 0 AFTER final_rank');

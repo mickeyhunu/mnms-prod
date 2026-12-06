@@ -12,6 +12,9 @@
  * 소재(제목/이미지/링크)는 입찰과 별개로 회원·위치별 설정(banner_ad_creatives)에 저장되고, 노출 시 조인한다.
  *
  * 노출순서: 입찰 스탬프 DESC → 입찰 확정 시각 ASC(같은 금액이면 먼저 확정한 순) → id ASC
+ *
+ * 자동입찰: 매주 입찰이 열리는 월요일 00:00 시각으로 입찰 확정 시각을 기록하고(직접 입찰보다 앞),
+ * 자동입찰끼리는 자동입찰을 먼저 켠 업체 순으로 1ms 씩 차이를 둔다.
  */
 const { getPool } = require('../config/database');
 const { createSeoSlugWithId } = require('../utils/seoSlug');
@@ -303,7 +306,12 @@ async function countCreativesUsingImage(imageUrl) {
  * - 입찰 기간에만 가능, 입찰 스탬프는 즉시 차감(예치)되고 낙찰 실패/취소 시 환불된다.
  * - 입찰가는 올리기만 가능하며, 금액이 바뀔 때만 입찰 확정 시각이 갱신된다.
  */
-async function placeBid({ ownerUserId, placement, storeNo, storeName = '', bidStamps }) {
+function formatUtcDateTime3(date) {
+  return date.toISOString().replace('T', ' ').replace('Z', '').slice(0, 23);
+}
+
+// bidUpdatedAt: 자동입찰 전용. 지정하면 입찰 확정 시각을 그 시각으로 기록한다.
+async function placeBid({ ownerUserId, placement, storeNo, storeName = '', bidStamps, bidUpdatedAt = null }) {
   const config = getPlacementConfig(placement);
   if (!config) throw createHttpError('유효한 배너 위치를 선택해주세요.');
   const normalizedStoreNo = normalizeStoreNoForPlacement(config, storeNo);
@@ -359,21 +367,23 @@ async function placeBid({ ownerUserId, placement, storeNo, storeName = '', bidSt
       sourceLabel: `BANNER_AD_BID-${config.code}-${normalizedStoreNo}-${upcoming.targetMonth}`
     });
 
+    const bidTimeSql = bidUpdatedAt instanceof Date ? '?' : 'UTC_TIMESTAMP(3)';
+    const bidTimeParams = bidUpdatedAt instanceof Date ? [formatUtcDateTime3(bidUpdatedAt)] : [];
     let bidId;
     if (existing) {
       await connection.query(
         `UPDATE banner_ad_bids
-            SET business_ad_id = ?, bid_stamps = ?, status = 'BIDDING', bid_updated_at = UTC_TIMESTAMP(3), final_rank = NULL
+            SET business_ad_id = ?, bid_stamps = ?, status = 'BIDDING', bid_updated_at = ${bidTimeSql}, final_rank = NULL
           WHERE id = ?`,
-        [businessAd.id, nextBidStamps, existing.id]
+        [businessAd.id, nextBidStamps, ...bidTimeParams, existing.id]
       );
       bidId = Number(existing.id);
     } else {
       const [result] = await connection.query(
         `INSERT INTO banner_ad_bids
            (owner_user_id, business_ad_id, placement, store_no, target_month, bid_stamps, bid_updated_at, status)
-         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), 'BIDDING')`,
-        [ownerUserId, businessAd.id, config.code, normalizedStoreNo, upcoming.targetMonth, nextBidStamps]
+         VALUES (?, ?, ?, ?, ?, ?, ${bidTimeSql}, 'BIDDING')`,
+        [ownerUserId, businessAd.id, config.code, normalizedStoreNo, upcoming.targetMonth, nextBidStamps, ...bidTimeParams]
       );
       bidId = Number(result.insertId);
     }
@@ -612,9 +622,11 @@ async function setAutoBid({ ownerUserId, placement, storeNo, storeName = '', ena
   }
 
   await pool.query(
-    `INSERT INTO banner_ad_auto_bids (owner_user_id, placement, store_no, bid_stamps, is_enabled, last_applied_week, last_result)
-     VALUES (?, ?, ?, ?, 1, ?, ?)
-     ON DUPLICATE KEY UPDATE bid_stamps = VALUES(bid_stamps), is_enabled = 1,
+    `INSERT INTO banner_ad_auto_bids (owner_user_id, placement, store_no, bid_stamps, is_enabled, enabled_at, last_applied_week, last_result)
+     VALUES (?, ?, ?, ?, 1, UTC_TIMESTAMP(3), ?, ?)
+     ON DUPLICATE KEY UPDATE bid_stamps = VALUES(bid_stamps),
+       enabled_at = IF(is_enabled = 1 AND enabled_at IS NOT NULL, enabled_at, UTC_TIMESTAMP(3)),
+       is_enabled = 1,
        last_applied_week = COALESCE(VALUES(last_applied_week), last_applied_week), last_result = VALUES(last_result)`,
     [ownerUserId, config.code, normalizedStoreNo, nextBidStamps, lastAppliedWeek, placedNow ? `${formatPeriodLabel(upcoming.targetMonth)} 자동입찰 완료` : null]
   );
@@ -634,9 +646,18 @@ async function runAutoBids() {
   const [rows] = await pool.query(
     `SELECT owner_user_id AS ownerUserId, placement, store_no AS storeNo, bid_stamps AS bidStamps
        FROM banner_ad_auto_bids
-      WHERE is_enabled = 1 AND (last_applied_week IS NULL OR last_applied_week <> ?)`,
+      WHERE is_enabled = 1 AND (last_applied_week IS NULL OR last_applied_week <> ?)
+      ORDER BY COALESCE(enabled_at, created_at) ASC, created_at ASC, owner_user_id ASC`,
     [upcoming.targetMonth]
   );
+
+  // 자동입찰을 먼저 켠 업체 순으로, 입찰이 열린 시각(월요일 00:00) + 순번 ms 를 입찰 확정 시각으로 기록한다.
+  // (같은 주에 이미 처리된 자동입찰 수만큼 순번을 이어가서, 늦게 처리돼도 먼저 켠 업체가 앞에 오게 한다)
+  const [[appliedCountRow]] = await pool.query(
+    'SELECT COUNT(*) AS cnt FROM banner_ad_auto_bids WHERE last_applied_week = ?',
+    [upcoming.targetMonth]
+  );
+  let sequence = Number(appliedCountRow?.cnt || 0);
 
   for (const row of rows) {
     const config = getPlacementConfig(row.placement);
@@ -652,7 +673,14 @@ async function runAutoBids() {
           throw createHttpError('선택한 매장이 PLAY LIVE에 노출 중이 아니라 자동입찰을 중지했습니다.');
         }
         const bidStamps = Math.max(Number(row.bidStamps || 0), config.minBidStamps);
-        await placeBid({ ownerUserId: row.ownerUserId, placement: row.placement, storeNo: row.storeNo, bidStamps });
+        sequence += 1;
+        await placeBid({
+          ownerUserId: row.ownerUserId,
+          placement: row.placement,
+          storeNo: row.storeNo,
+          bidStamps,
+          bidUpdatedAt: new Date(upcoming.bidOpenAt.getTime() + sequence)
+        });
         result = `${periodLabel} ${bidStamps}스탬프 자동입찰 완료`;
       }
     } catch (error) {
@@ -679,8 +707,26 @@ async function ensureSettled() {
   await runSettle();
 }
 
+// 매주 입찰이 열리는 월요일 00:00(한국시간) 정각에 자동입찰을 바로 처리하도록 타이머를 건다.
+let weeklyOpenTimer = null;
+function scheduleWeeklyOpenRun() {
+  if (weeklyOpenTimer) clearTimeout(weeklyOpenTimer);
+  const now = new Date();
+  const currentWeekStart = getWeekStartUtc(getCurrentWeekKey(now));
+  const nextOpenAt = new Date(currentWeekStart.getTime() + 7 * DAY_MS);
+  const delay = Math.min(Math.max(nextOpenAt.getTime() - now.getTime() + 200, 1000), 24 * 60 * 60 * 1000);
+  weeklyOpenTimer = setTimeout(() => {
+    weeklyOpenTimer = null;
+    runSettle()
+      .catch((error) => console.error('Banner auction weekly open run error:', error))
+      .finally(scheduleWeeklyOpenRun);
+  }, delay);
+  if (typeof weeklyOpenTimer.unref === 'function') weeklyOpenTimer.unref();
+}
+
 function startBannerAuctionSettleScheduler() {
   if (settleTimer) return settleTimer;
+  scheduleWeeklyOpenRun();
   settleTimer = setInterval(() => {
     runSettle().catch((error) => console.error('Banner auction settle scheduler error:', error));
   }, BANNER_AUCTION_SETTLE_INTERVAL_MS);

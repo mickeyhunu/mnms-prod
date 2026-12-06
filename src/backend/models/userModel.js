@@ -2,6 +2,7 @@
  * 파일 역할: userModel 도메인 데이터의 DB 조회/저장 쿼리를 담당하는 모델 파일.
  */
 const { getPool } = require('../config/database');
+const { buildCumulativeAdDaysSql } = require('../utils/adDaysSql');
 const {
   KOREA_CURRENT_DATE_SQL,
   KOREA_CURRENT_DAY_START_UTC_SQL,
@@ -62,21 +63,7 @@ const USER_WITH_ACTIVE_BUSINESS_AD_SELECT = `SELECT u.*,
          AND ba.activated_until > NOW()
        LIMIT 1
     ) AS has_active_business_ad,
-    (
-      SELECT COALESCE(SUM(
-        CASE sh.action_type
-          WHEN 'BUSINESS_AD_PREMIUM' THEN 1
-          WHEN 'BUSINESS_AD_PLUS' THEN 2
-          WHEN 'BUSINESS_AD_BASIC' THEN 3
-          ELSE 0
-        END * ABS(sh.amount)
-      ), 0)
-        FROM stamp_histories sh
-       WHERE sh.user_id = u.id
-         AND sh.stamp_type = 'BUSINESS'
-         AND sh.amount < 0
-         AND sh.action_type IN ('BUSINESS_AD_PREMIUM','BUSINESS_AD_PLUS','BUSINESS_AD_BASIC')
-    ) AS cumulative_business_ad_days
+    ${buildCumulativeAdDaysSql('u.id')} AS cumulative_business_ad_days
    FROM users u`;
 
 async function findByLoginId(loginId) {
@@ -157,22 +144,7 @@ async function getUserActivityStats(userId) {
 
 async function getUserCumulativeBusinessAdDays(userId) {
   const pool = getPool();
-  const [rows] = await pool.query(
-    `SELECT COALESCE(SUM(
-        CASE action_type
-          WHEN 'BUSINESS_AD_PREMIUM' THEN 1
-          WHEN 'BUSINESS_AD_PLUS' THEN 2
-          WHEN 'BUSINESS_AD_BASIC' THEN 3
-          ELSE 0
-        END * ABS(amount)
-      ), 0) AS totalAdDays
-       FROM stamp_histories
-      WHERE user_id = ?
-        AND stamp_type = 'BUSINESS'
-        AND amount < 0
-        AND action_type IN ('BUSINESS_AD_PREMIUM','BUSINESS_AD_PLUS','BUSINESS_AD_BASIC')`,
-    [userId]
-  );
+  const [rows] = await pool.query(`SELECT ${buildCumulativeAdDaysSql('?')} AS totalAdDays`, [userId, userId]);
 
   return Number(rows[0]?.totalAdDays || 0);
 }
