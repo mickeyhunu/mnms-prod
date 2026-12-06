@@ -19,6 +19,12 @@ const ROOM_INFO_CANDIDATES = ['roomInfo', 'room_info'];
 const WAIT_INFO_CANDIDATES = ['waitInfo', 'wait_info', 'waitingInfo', 'waiting_info'];
 const ROOM_DETAIL_CANDIDATES = ['roomDetail', 'room_detail', 'detail', 'details'];
 const ROOM_RAW_CANDIDATES = ['roomRaw', 'room_raw'];
+// 초이스톡 히스토리에 같이 옮기는 컬럼: 결과 키 → 원본 컬럼 후보
+const CHOICE_EXTRA_COLUMN_CANDIDATES = {
+  matchRoom: ['matchRoom', 'match_room'],
+  matchPerson: ['matchPerson', 'match_person'],
+  wingRoom: ['wingRoom', 'wing_room']
+};
 
 const MYSQL_DATETIME_FORMAT = '%Y-%m-%d %H:%i:%s';
 const TEMPORAL_COLUMN_CANDIDATES = new Set([
@@ -305,6 +311,13 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
       throw new Error(`${sourceTableName}에서 메시지 컬럼을 찾을 수 없습니다.`);
     }
 
+    const extraColumns = category.key === 'choice'
+      ? Object.entries(CHOICE_EXTRA_COLUMN_CANDIDATES).map(([alias, candidates]) => [alias, findColumn(columns, candidates)])
+      : [];
+    const extraSelectSql = extraColumns
+      .map(([alias, column]) => `${column ? `\`${column}\`` : 'NULL'} AS ${alias},`)
+      .join(' ');
+
     const whereClauses = [`\`${choiceMessageColumn}\` IS NOT NULL`, `TRIM(\`${choiceMessageColumn}\`) <> ''`];
     const params = [];
 
@@ -318,6 +331,7 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
       `SELECT ${storeNoColumn ? `\`${storeNoColumn}\`` : 'NULL'} AS storeNo,
               ${storeNameColumn ? `\`${storeNameColumn}\`` : "''"} AS storeName,
               \`${choiceMessageColumn}\` AS ${messageAlias},
+              ${extraSelectSql}
               ${orderColumn ? `DATE_FORMAT(\`${orderColumn}\`, '${MYSQL_DATETIME_FORMAT}')` : 'NULL'} AS createdAt
          FROM \`${sourceTableName}\`
         WHERE ${whereClauses.join(' AND ')}
@@ -332,6 +346,7 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
         storeName: normalizeNullableString(row.storeName) || storeLookup.get(normalizedStoreNo) || '',
         // 메시지는 원본 그대로 보관한다. (앞뒤 공백·들여쓰기 유지)
         [messageAlias]: row[messageAlias] == null ? '' : String(row[messageAlias]),
+        ...Object.fromEntries(extraColumns.map(([alias]) => [alias, row[alias] == null ? null : String(row[alias])])),
         createdAt: row.createdAt || null
       };
     });

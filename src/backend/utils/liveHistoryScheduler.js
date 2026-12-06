@@ -54,7 +54,10 @@ function stableSerializeValue(value) {
 function createChoiceContentSignature(row = {}) {
   return [
     normalizeStoreHistoryKey(row.storeNo, row.storeName),
-    normalizeComparableValue(row.choiceMsg)
+    normalizeComparableValue(row.choiceMsg),
+    normalizeComparableValue(row.matchRoom),
+    normalizeComparableValue(row.matchPerson),
+    normalizeComparableValue(row.wingRoom)
   ].join('|');
 }
 
@@ -97,7 +100,7 @@ async function getCachedLatestHistoryMap(cacheKey, loader) {
 async function getLatestChoiceHistoryMap() {
   const pool = await getChatbotPool();
   const [rows] = await pool.query(`
-    SELECT history.storeNo, history.storeName, history.choiceMsg
+    SELECT history.storeNo, history.storeName, history.choiceMsg, history.matchRoom, history.matchPerson, history.wingRoom
       FROM LIVE_CHOICE_HISTORY AS history
       INNER JOIN (
         SELECT MAX(id) AS latestId
@@ -193,6 +196,9 @@ async function ensureLiveHistoryTables() {
       storeNo INT NULL,
       storeName VARCHAR(255) NOT NULL DEFAULT '',
       choiceMsg LONGTEXT NOT NULL,
+      matchRoom VARCHAR(255) NULL,
+      matchPerson VARCHAR(255) NULL,
+      wingRoom VARCHAR(255) NULL,
       createdAt DATETIME NULL,
       capturedAt DATETIME NOT NULL,
       INDEX idx_live_choice_history_store_created_at (storeNo, createdAt),
@@ -219,13 +225,23 @@ async function ensureLiveHistoryTables() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 
-  const [roomRawColumns] = await pool.query(
-    `SELECT 1 FROM information_schema.COLUMNS
-      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'LIVE_ROOM_HISTORY' AND COLUMN_NAME = 'roomRaw'
-      LIMIT 1`
-  );
-  if (!roomRawColumns.length) {
-    await pool.query('ALTER TABLE LIVE_ROOM_HISTORY ADD COLUMN roomRaw LONGTEXT NULL AFTER roomDetail');
+  // 기존 테이블에 나중에 추가된 컬럼을 채워 넣는다.
+  const addedColumns = [
+    ['LIVE_ROOM_HISTORY', 'roomRaw', 'LONGTEXT NULL AFTER roomDetail'],
+    ['LIVE_CHOICE_HISTORY', 'matchRoom', 'VARCHAR(255) NULL AFTER choiceMsg'],
+    ['LIVE_CHOICE_HISTORY', 'matchPerson', 'VARCHAR(255) NULL AFTER matchRoom'],
+    ['LIVE_CHOICE_HISTORY', 'wingRoom', 'VARCHAR(255) NULL AFTER matchPerson']
+  ];
+  for (const [tableName, columnName, definition] of addedColumns) {
+    const [existing] = await pool.query(
+      `SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+        LIMIT 1`,
+      [tableName, columnName]
+    );
+    if (!existing.length) {
+      await pool.query(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+    }
   }
 
   await pool.query(`
@@ -270,18 +286,24 @@ async function captureChoiceHistory() {
       row.storeNo,
       row.storeName,
       row.choiceMsg,
+      row.matchRoom,
+      row.matchPerson,
+      row.wingRoom,
       sourceCreatedAt || ''
     ]);
 
     const [result] = await pool.query(
       `INSERT IGNORE INTO LIVE_CHOICE_HISTORY
-        (dedupeKey, storeNo, storeName, choiceMsg, createdAt, capturedAt)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+        (dedupeKey, storeNo, storeName, choiceMsg, matchRoom, matchPerson, wingRoom, createdAt, capturedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         dedupeKey,
         row.storeNo,
         row.storeName || '',
         row.choiceMsg || '',
+        row.matchRoom ?? null,
+        row.matchPerson ?? null,
+        row.wingRoom ?? null,
         createdAt,
         capturedAt
       ]
