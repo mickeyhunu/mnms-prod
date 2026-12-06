@@ -26,7 +26,8 @@ function bindHomeProtectedPreviewNavigation() {
     const protectedPreviewSelectors = [
         '#home-community-preview-list a',
         '#home-daily-best-list a',
-        '#home-weekly-best-list a'
+        '#home-weekly-best-list a',
+        '#home-monthly-best-list a'
     ];
 
     document.addEventListener('click', (event) => {
@@ -291,6 +292,14 @@ async function loadHomeCommunityPreview() {
     }
 }
 
+function isHomeWithin12Hours(dateValue) {
+    if (!dateValue) return false;
+    const time = new Date(dateValue).getTime();
+    if (Number.isNaN(time)) return false;
+    const diff = Date.now() - time;
+    return diff >= 0 && diff < 12 * 60 * 60 * 1000;
+}
+
 function renderHomeCommunityArticle(post) {
     const boardLabel = HOME_BOARD_LABELS[String(post.boardType || '').toUpperCase()]
         || post.boardTypeLabel
@@ -302,6 +311,9 @@ function renderHomeCommunityArticle(post) {
     const recommendCount = Number(post.likeCount || post.recommendCount || 0).toLocaleString('ko-KR');
     const previewText = getCommunityPostPreviewText(post);
     const authorBadge = getHomeAuthorGradeBadgeMarkup(post);
+    const isNew = isHomeWithin12Hours(post.createdAt)
+        || isHomeWithin12Hours(post.lastCommentCreatedAt || post.latestCommentCreatedAt || post.commentCreatedAt || post.recentCommentCreatedAt)
+        || Boolean(post.isNew || post.newPost);
     let isViewed = false;
     try {
         const viewedPostIds = JSON.parse(localStorage.getItem('communityViewedPostIds') || '[]');
@@ -316,6 +328,7 @@ function renderHomeCommunityArticle(post) {
                 <span class="article-inline-icon" aria-hidden="true">💬</span>
                 <h3 class="article-title"><span class="article-board-label">[${sanitizeHTML(boardLabel)}]</span> ${sanitizeHTML(post.title || '제목 없음')}</h3>
                 <span class="article-comment-inline">[${commentCount}]</span>
+                ${isNew ? '<span class="article-new-badge">NEW</span>' : ''}
             </div>
             <p class="article-preview">${sanitizeHTML(previewText || '내용 미리보기가 없습니다.')}</p>
             <div class="article-meta">
@@ -409,15 +422,18 @@ async function loadHomeBestPosts() {
     const weeklyList = document.getElementById('home-weekly-best-list');
     const dailyEmpty = document.getElementById('home-daily-best-empty');
     const weeklyEmpty = document.getElementById('home-weekly-best-empty');
-    if (!dailyList || !weeklyList || !dailyEmpty || !weeklyEmpty) return;
+    const monthlyList = document.getElementById('home-monthly-best-list');
+    const monthlyEmpty = document.getElementById('home-monthly-best-empty');
+    if (!dailyList || !weeklyList || !dailyEmpty || !weeklyEmpty || !monthlyList || !monthlyEmpty) return;
 
     try {
         const response = await APIClient.get('/api/posts/best');
         renderHomeBestPosts(response?.daily, dailyList, dailyEmpty);
         renderHomeBestPosts(response?.weekly, weeklyList, weeklyEmpty);
+        renderHomeBestPosts(response?.monthly, monthlyList, monthlyEmpty);
     } catch (error) {
-        [dailyList, weeklyList].forEach((list) => { list.innerHTML = ''; });
-        [dailyEmpty, weeklyEmpty].forEach((empty) => {
+        [dailyList, weeklyList, monthlyList].forEach((list) => { list.innerHTML = ''; });
+        [dailyEmpty, weeklyEmpty, monthlyEmpty].forEach((empty) => {
             empty.textContent = '베스트 게시글을 불러오지 못했습니다.';
             empty.classList.remove('hidden');
         });

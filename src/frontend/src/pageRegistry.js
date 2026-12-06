@@ -1738,6 +1738,11 @@ const pageRegistry = {
                             <ul class="best-posts-list" id="home-weekly-best-list"></ul>
                             <p class="best-posts-empty hidden" id="home-weekly-best-empty">조건을 충족한 게시글이 없습니다.</p>
                         </div>
+                        <div class="best-posts-block">
+                            <h3 class="best-posts-title">🏆 월간 베스트</h3>
+                            <ul class="best-posts-list" id="home-monthly-best-list"></ul>
+                            <p class="best-posts-empty hidden" id="home-monthly-best-empty">조건을 충족한 게시글이 없습니다.</p>
+                        </div>
                     </section>
                     <ul class="home-community-article-list" id="home-community-preview-list" aria-live="polite">
                         <li class="home-preview-status">최신 게시글을 불러오는 중입니다.</li>
