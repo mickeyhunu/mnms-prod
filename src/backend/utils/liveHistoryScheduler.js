@@ -70,7 +70,8 @@ function createWaitingContentSignature(row = {}) {
     normalizeStoreHistoryKey(row.storeNo, row.storeName),
     normalizeComparableValue(row.roomInfo),
     normalizeComparableValue(row.waitInfo),
-    normalizeComparableValue(row.roomDetail)
+    normalizeComparableValue(row.roomDetail),
+    normalizeComparableValue(row.roomRaw)
   ].join('|');
 }
 
@@ -134,7 +135,7 @@ async function getLatestChojoongHistoryMap() {
 async function getLatestRoomHistoryMap() {
   const pool = await getChatbotPool();
   const [rows] = await pool.query(`
-    SELECT history.storeNo, history.storeName, history.roomInfo, history.waitInfo, history.roomDetail
+    SELECT history.storeNo, history.storeName, history.roomInfo, history.waitInfo, history.roomDetail, history.roomRaw
       FROM LIVE_ROOM_HISTORY AS history
       INNER JOIN (
         SELECT MAX(id) AS latestId
@@ -209,6 +210,7 @@ async function ensureLiveHistoryTables() {
       roomInfo VARCHAR(255) NULL,
       waitInfo VARCHAR(255) NULL,
       roomDetail LONGTEXT NULL,
+      roomRaw LONGTEXT NULL,
       updatedAt DATETIME NOT NULL,
       sourceUpdatedAt DATETIME NULL,
       capturedAt DATETIME NOT NULL,
@@ -216,6 +218,15 @@ async function ensureLiveHistoryTables() {
       INDEX idx_live_room_history_store_name_updated_at (storeName, updatedAt)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+
+  const [roomRawColumns] = await pool.query(
+    `SELECT 1 FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'LIVE_ROOM_HISTORY' AND COLUMN_NAME = 'roomRaw'
+      LIMIT 1`
+  );
+  if (!roomRawColumns.length) {
+    await pool.query('ALTER TABLE LIVE_ROOM_HISTORY ADD COLUMN roomRaw LONGTEXT NULL AFTER roomDetail');
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS LIVE_CHOJOONG_HISTORY (
@@ -353,7 +364,8 @@ async function captureRoomHistory() {
       row.storeName,
       row.roomInfo,
       row.waitInfo,
-      row.roomDetail
+      row.roomDetail,
+      row.roomRaw
     ]);
 
     const serializedRoomDetail = row.roomDetail == null
@@ -362,8 +374,8 @@ async function captureRoomHistory() {
 
     const [result] = await pool.query(
       `INSERT IGNORE INTO LIVE_ROOM_HISTORY
-        (dedupeKey, snapshotAt, storeNo, storeName, roomInfo, waitInfo, roomDetail, updatedAt, sourceUpdatedAt, capturedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (dedupeKey, snapshotAt, storeNo, storeName, roomInfo, waitInfo, roomDetail, roomRaw, updatedAt, sourceUpdatedAt, capturedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         dedupeKey,
         snapshotAt,
@@ -372,6 +384,7 @@ async function captureRoomHistory() {
         row.roomInfo == null ? null : String(row.roomInfo),
         row.waitInfo == null ? null : String(row.waitInfo),
         serializedRoomDetail,
+        row.roomRaw == null ? null : String(row.roomRaw),
         snapshotAt,
         row.sourceUpdatedAt ? String(row.sourceUpdatedAt) : null,
         capturedAt

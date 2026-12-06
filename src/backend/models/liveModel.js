@@ -18,6 +18,7 @@ const CHOJOONG_MESSAGE_CANDIDATES = ['chojoongMsg', 'chojoong_msg', 'message', '
 const ROOM_INFO_CANDIDATES = ['roomInfo', 'room_info'];
 const WAIT_INFO_CANDIDATES = ['waitInfo', 'wait_info', 'waitingInfo', 'waiting_info'];
 const ROOM_DETAIL_CANDIDATES = ['roomDetail', 'room_detail', 'detail', 'details'];
+const ROOM_RAW_CANDIDATES = ['roomRaw', 'room_raw'];
 
 const MYSQL_DATETIME_FORMAT = '%Y-%m-%d %H:%i:%s';
 const TEMPORAL_COLUMN_CANDIDATES = new Set([
@@ -340,6 +341,7 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
     const roomInfoColumn = findColumn(columns, ROOM_INFO_CANDIDATES);
     const waitInfoColumn = findColumn(columns, WAIT_INFO_CANDIDATES);
     const roomDetailColumn = findColumn(columns, ROOM_DETAIL_CANDIDATES);
+    const roomRawColumn = findColumn(columns, ROOM_RAW_CANDIDATES);
 
     const [rows] = await pool.query(
       `SELECT ${storeNoColumn ? `\`${storeNoColumn}\`` : 'NULL'} AS storeNo,
@@ -347,6 +349,7 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
               ${roomInfoColumn ? `\`${roomInfoColumn}\`` : 'NULL'} AS roomInfo,
               ${waitInfoColumn ? `\`${waitInfoColumn}\`` : 'NULL'} AS waitInfo,
               ${roomDetailColumn ? `\`${roomDetailColumn}\`` : 'NULL'} AS roomDetail,
+              ${roomRawColumn ? `\`${roomRawColumn}\`` : 'NULL'} AS roomRaw,
               ${orderColumn ? `DATE_FORMAT(\`${orderColumn}\`, '${MYSQL_DATETIME_FORMAT}')` : 'NULL'} AS sourceUpdatedAt
          FROM \`${sourceTableName}\`
         ${storeNoColumn ? `ORDER BY \`${storeNoColumn}\` ASC` : storeNameColumn ? `ORDER BY \`${storeNameColumn}\` ASC` : ''}`
@@ -360,6 +363,8 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
         roomInfo: row.roomInfo ?? null,
         waitInfo: row.waitInfo ?? null,
         roomDetail: row.roomDetail ?? null,
+        // roomRaw 는 원본 그대로 보관한다. (공백·줄바꿈 유지)
+        roomRaw: row.roomRaw == null ? null : String(row.roomRaw),
         sourceUpdatedAt: row.sourceUpdatedAt || null
       };
     });
