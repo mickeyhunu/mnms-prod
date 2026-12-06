@@ -329,7 +329,8 @@ async function listLiveSourceRows(categoryKey, { since = null } = {}) {
       return {
         storeNo: normalizedStoreNo,
         storeName: normalizeNullableString(row.storeName) || storeLookup.get(normalizedStoreNo) || '',
-        [messageAlias]: normalizeNullableString(row[messageAlias]),
+        // 메시지는 원본 그대로 보관한다. (앞뒤 공백·들여쓰기 유지)
+        [messageAlias]: row[messageAlias] == null ? '' : String(row[messageAlias]),
         createdAt: row.createdAt || null
       };
     });
