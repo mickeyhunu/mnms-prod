@@ -529,6 +529,12 @@ const pageRegistry = {
                 </div>
 
                 <div class="business-apply-section">
+                    <h3>기업회원 기능 미리보기</h3>
+                    <p class="business-apply-preview-desc">기업회원으로 전환되면 아래 기능을 이용할 수 있습니다.</p>
+                    <div id="business-feature-preview"></div>
+                </div>
+
+                <div class="business-apply-section">
                     <h3>이용 권한 변경</h3>
                     <ul class="business-apply-policy-list">
                         <li>기업회원으로 전환된 계정은 일반회원으로 복구할 수 없습니다.</li>
@@ -560,7 +566,7 @@ const pageRegistry = {
         </div>
     </main>`,
     styles: ["styles/common.css", "styles/layout.css", "styles/components.css", "styles/section-header.css", "styles/pages.css"],
-    scripts: ["scripts/js/utils/constants.js", "scripts/js/utils/helpers.js", "scripts/js/utils/auth.js", "scripts/js/api/apiClient.js", "scripts/js/api/authAPI.js", "scripts/js/components/header.js", "scripts/js/pages/businessApply.js", "scripts/js/components/footerNav.js"]
+    scripts: ["scripts/js/utils/constants.js", "scripts/js/utils/helpers.js", "scripts/js/utils/auth.js", "scripts/js/api/apiClient.js", "scripts/js/api/authAPI.js", "scripts/js/components/header.js", "scripts/js/components/businessFeaturePreview.js", "scripts/js/pages/businessApply.js", "scripts/js/components/footerNav.js"]
   },
   'business-management': {
     template: `<header class="header">
