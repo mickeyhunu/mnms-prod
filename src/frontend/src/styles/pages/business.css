@@ -851,6 +851,37 @@ body.business-profile-modal-open {
     box-shadow: 0 2px 6px rgba(17, 24, 39, 0.18);
 }
 
+/* 광고 등급별 마커: 목록 카드와 같은 색(베이직 브라운, 플러스 실버, 프리미엄 골드) */
+.business-map-marker--basic .business-map-marker__pin {
+    fill: #5c4033;
+}
+
+.business-map-marker--basic .business-map-marker__label {
+    border-color: #5c4033;
+    color: #4a2f24;
+}
+
+.business-map-marker--plus .business-map-marker__pin {
+    fill: #a8a8a8;
+}
+
+.business-map-marker--plus .business-map-marker__label {
+    border-color: #a8a8a8;
+    background: #f8f9fa;
+}
+
+.business-map-marker--premium .business-map-marker__pin {
+    width: 34px;
+    height: 34px;
+    fill: #d4af37;
+}
+
+.business-map-marker--premium .business-map-marker__label {
+    border: 2px solid #d4af37;
+    background: #fffbeb;
+    color: #7a5c00;
+}
+
 .business-map-marker.is-selected .business-map-marker__pin {
     width: 36px;
     height: 36px;
@@ -918,6 +949,25 @@ body.business-profile-modal-open {
     list-style: none;
     max-height: 260px;
     overflow-y: auto;
+}
+
+/* 광고 등급별 하단 카드: 왼쪽 색 띠로 구분 */
+.business-map-sheet__item--basic,
+.business-map-sheet__item--plus,
+.business-map-sheet__item--premium {
+    padding-left: 10px;
+}
+
+.business-map-sheet__item--basic {
+    box-shadow: inset 4px 0 0 #5c403399;
+}
+
+.business-map-sheet__item--plus {
+    box-shadow: inset 4px 0 0 #c0c0c0;
+}
+
+.business-map-sheet__item--premium {
+    box-shadow: inset 4px 0 0 #d4af37;
 }
 
 .business-map-sheet__item + .business-map-sheet__item {

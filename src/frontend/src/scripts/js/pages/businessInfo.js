@@ -50,10 +50,12 @@ let kakaoMapLoader = null;
 const BUSINESS_MAP_DEFAULT_CENTER = { lat: 37.5665, lng: 126.978 };
 const BUSINESS_MAP_DEFAULT_LEVEL = 8;
 const BUSINESS_MAP_CLUSTER_MIN_LEVEL = 5;
+// 등급이 높을수록 우선 노출: 프리미엄은 묶지 않고 항상 개별 마커, 플러스는 더 축소해야 묶이고, 베이직(등급 없음 포함)은 기본 레벨부터 묶인다.
+const BUSINESS_MAP_CLUSTER_MIN_LEVEL_BY_PLAN = { premium: null, plus: 7, basic: BUSINESS_MAP_CLUSTER_MIN_LEVEL };
 const BUSINESS_MAP_STATUS_DURATION = 2500;
 let businessMapStatusTimer = null;
 const businessMapGeocodeCache = new Map();
-const businessMapState = { isOpen: false, map: null, markers: [], clusterer: null, selectedMarker: null, myLocationOverlay: null, renderId: 0 };
+const businessMapState = { isOpen: false, map: null, markers: [], clusterers: {}, selectedMarker: null, myLocationOverlay: null, renderId: 0 };
 let businessOcrLoader = null;
 let businessOcrRequestId = 0;
 let currentBusinessProfileAd = null;
@@ -351,7 +353,7 @@ function closeBusinessMapOverlay() {
 
 function clearBusinessMapMarkers() {
     closeBusinessMapOverlay();
-    businessMapState.clusterer?.clear();
+    Object.values(businessMapState.clusterers).forEach((clusterer) => clusterer?.clear());
     businessMapState.markers.forEach((marker) => marker.setMap(null));
     businessMapState.markers = [];
 }
@@ -373,19 +375,29 @@ function buildBusinessMapClusterStyle(size) {
 }
 
 // 가까운 업체 핀은 숫자 원으로 묶고, 원을 누르면 확대되며 다시 풀린다.
-function createBusinessMapClusterer(maps) {
-    if (!maps.MarkerClusterer) return null;
+function createBusinessMapClusterer(maps, minLevel = BUSINESS_MAP_CLUSTER_MIN_LEVEL) {
+    if (!maps.MarkerClusterer || minLevel == null) return null;
 
     return new maps.MarkerClusterer({
         map: businessMapState.map,
         averageCenter: true,
-        minLevel: BUSINESS_MAP_CLUSTER_MIN_LEVEL,
+        minLevel,
         gridSize: 60,
         minClusterSize: 2,
         disableClickZoom: false,
         calculator: [10, 30],
         styles: [40, 48, 56].map(buildBusinessMapClusterStyle)
     });
+}
+
+function createBusinessMapClusterers(maps) {
+    return Object.fromEntries(Object.entries(BUSINESS_MAP_CLUSTER_MIN_LEVEL_BY_PLAN)
+        .map(([plan, minLevel]) => [plan, createBusinessMapClusterer(maps, minLevel)]));
+}
+
+function getBusinessMapClusterPlan(ads) {
+    const planType = getBusinessMapAdPlanType(getBusinessMapTopAd(ads));
+    return planType === 'premium' || planType === 'plus' ? planType : 'basic';
 }
 
 function resizeBusinessMap() {
@@ -396,10 +408,21 @@ function getBusinessMapAdName(ad) {
     return String(ad?.businessName || ad?.companyName || ad?.title || '업체').trim() || '업체';
 }
 
+function getBusinessMapAdPlanType(ad) {
+    return normalizeBusinessDirectoryAdPlan(ad?.planType || ad?.adPlan || ad?.plan || ad?.businessAdPlan || ad?.businessPlan);
+}
+
+// 같은 좌표에 여러 업체가 묶이면 가장 높은 등급 업체를 대표로 쓴다.
+function getBusinessMapTopAd(ads) {
+    return ads.reduce((top, ad) => (getBusinessDirectoryPlanRank(ad) < getBusinessDirectoryPlanRank(top) ? ad : top), ads[0]);
+}
+
 function buildBusinessMapMarkerElement(ads, onClick) {
     const element = document.createElement('div');
-    element.className = 'business-map-marker';
-    const firstName = getBusinessMapAdName(ads[0]);
+    const topAd = getBusinessMapTopAd(ads);
+    const planType = getBusinessMapAdPlanType(topAd);
+    element.className = `business-map-marker${planType ? ` business-map-marker--${planType}` : ''}`;
+    const firstName = getBusinessMapAdName(topAd);
     const labelText = ads.length > 1 ? `${firstName} 외 ${ads.length - 1}곳` : firstName;
     element.innerHTML = `
         <span class="business-map-marker__label">${sanitizeHTML(labelText)}</span>
@@ -419,9 +442,10 @@ function buildBusinessMapSheetItemMarkup(ad) {
     const hours = ad.openHour && ad.closeHour ? `${ad.openHour} ~ ${ad.closeHour}` : '';
     const imageUrl = String(ad.imageUrl || '').trim() || BUSINESS_DIRECTORY_DEFAULT_IMAGE_URL;
     const telHref = getBusinessProfileTelHref(ad.managerContact);
+    const planType = getBusinessMapAdPlanType(ad);
 
     return `
-        <li class="business-map-sheet__item">
+        <li class="business-map-sheet__item${planType ? ` business-map-sheet__item--${planType}` : ''}">
             <div class="business-map-sheet__body">
                 <img class="business-map-sheet__thumb" src="${sanitizeHTML(imageUrl)}" alt="" loading="lazy">
                 <div class="business-map-sheet__info">
@@ -449,7 +473,7 @@ function openBusinessMapOverlay(ads, position, markerElement) {
 
     sheet.innerHTML = `
         <button type="button" class="business-map-sheet__close" data-business-map-sheet-close aria-label="업체 정보 닫기">×</button>
-        <ul class="business-map-sheet__list">${ads.map(buildBusinessMapSheetItemMarkup).join('')}</ul>
+        <ul class="business-map-sheet__list">${sortBusinessDirectoryAds(ads).map(buildBusinessMapSheetItemMarkup).join('')}</ul>
     `;
     sheet.inert = false;
     sheet.classList.add('is-open');
@@ -539,7 +563,7 @@ async function renderBusinessDirectoryMap() {
         });
         maps.event.addListener(businessMapState.map, 'click', closeBusinessMapOverlay);
         hideKakaoMapChrome(canvas);
-        businessMapState.clusterer = createBusinessMapClusterer(maps);
+        businessMapState.clusterers = createBusinessMapClusterers(maps);
     }
     resizeBusinessMap();
 
@@ -572,19 +596,22 @@ async function renderBusinessDirectoryMap() {
     groups.forEach(({ coords, ads }) => {
         const position = new maps.LatLng(coords.lat, coords.lng);
         const markerElement = buildBusinessMapMarkerElement(ads, () => openBusinessMapOverlay(ads, position, markerElement));
+        const clusterer = businessMapState.clusterers[getBusinessMapClusterPlan(ads)] || null;
         const marker = new maps.CustomOverlay({
-            map: businessMapState.clusterer ? null : businessMapState.map,
+            map: clusterer ? null : businessMapState.map,
             position,
             content: markerElement,
             xAnchor: 0.5,
             yAnchor: 1,
-            zIndex: 2,
+            // 겹칠 때 프리미엄 > 플러스 > 베이직 순으로 위에 보이게 한다.
+            zIndex: 4 - getBusinessDirectoryPlanRank(getBusinessMapTopAd(ads)),
             clickable: true
         });
         businessMapState.markers.push(marker);
+        clusterer?.addMarker(marker, true);
         bounds.extend(position);
     });
-    businessMapState.clusterer?.addMarkers(businessMapState.markers);
+    Object.values(businessMapState.clusterers).forEach((clusterer) => clusterer?.redraw());
 
     if (groups.size === 1) {
         businessMapState.map.setLevel(4);
