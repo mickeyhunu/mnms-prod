@@ -6,6 +6,9 @@ const topAdsState = {
     autoPlayTimerId: null
 };
 
+// main.js가 앱 시작 직후 미리 받아둔 배너 목록/캐시를 쓰고, 없으면 여기서 직접 받습니다.
+const TOP_ADS_PREFETCH_MAX_AGE_MS = 30 * 1000;
+
 function initTopAds(options = {}) {
     const container = document.getElementById(options.containerId || 'top-ads-container');
     const placement = String(options.placement || container?.dataset.topAdPlacement || 'HOME').trim().toUpperCase();
@@ -13,13 +16,47 @@ function initTopAds(options = {}) {
 
     loadTopAds(container, placement).catch((error) => {
         console.error('TOP ads load error:', error);
-        container.classList.add('hidden');
+        if (!container.dataset.topAdsSignature) {
+            container.classList.add('hidden');
+        }
     });
 }
 
-async function loadTopAds(container, placement) {
+function getTopAdsPrefetcher() {
+    const prefetcher = window.MNMS_TOP_ADS_PREFETCH;
+    return prefetcher && typeof prefetcher.fetch === 'function' ? prefetcher : null;
+}
+
+async function fetchTopAds(placement) {
+    const prefetcher = getTopAdsPrefetcher();
+    if (prefetcher) {
+        return prefetcher.fetch(placement, { maxAgeMs: TOP_ADS_PREFETCH_MAX_AGE_MS });
+    }
     const response = await APIClient.get('/live/top-ads', { placement });
-    const ads = Array.isArray(response?.content) ? response.content : [];
+    return Array.isArray(response?.content) ? response.content : [];
+}
+
+async function loadTopAds(container, placement) {
+    // 1) 지난 방문 때 저장해 둔 배너가 있으면 네트워크를 기다리지 않고 바로 그립니다.
+    const cachedAds = getTopAdsPrefetcher()?.readCache(placement);
+    if (Array.isArray(cachedAds) && cachedAds.length) {
+        renderTopAdsIfChanged(container, cachedAds);
+    }
+
+    // 2) 최신 목록을 받아 바뀐 경우에만 다시 그립니다.
+    const ads = await fetchTopAds(placement);
+    if (!container.isConnected) return;
+    renderTopAdsIfChanged(container, ads);
+}
+
+function getTopAdsSignature(ads = []) {
+    return JSON.stringify((Array.isArray(ads) ? ads : []).map((ad) => [ad.id, ad.imageUrl, ad.linkUrl, ad.title]));
+}
+
+function renderTopAdsIfChanged(container, ads = []) {
+    const signature = getTopAdsSignature(ads);
+    if (container.dataset.topAdsSignature === signature) return;
+    container.dataset.topAdsSignature = signature;
     renderTopAds(container, ads);
 }
 
@@ -41,7 +78,7 @@ function renderTopAds(container, ads = []) {
         const linkTargetAttrs = isTopAdInternalPath(normalizedLinkUrl) ? '' : ' target="_blank" rel="noopener noreferrer"';
         return `
             <a class="top-ad-banner" href="${linkUrl}"${linkTargetAttrs} draggable="false" role="group" aria-roledescription="slide" aria-label="${index + 1} / ${ads.length}: ${title}">
-                <img class="top-ad-banner__image" src="${imageUrl}" alt="${title}" loading="${index === 0 ? 'eager' : 'lazy'}" draggable="false">
+                <img class="top-ad-banner__image" src="${imageUrl}" alt="${title}" loading="${index === 0 ? 'eager' : 'lazy'}"${index === 0 ? ' fetchpriority="high"' : ''} decoding="async" draggable="false">
             </a>
         `;
     }).join('');

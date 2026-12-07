@@ -6,8 +6,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="naver-site-verification" content="34d2beffd1eac5c59a1ff0e60fde76e2f73f33e3" />
   <title>미드나잇 맨즈</title>
-  <meta name="description" content="미드나잇 맨즈 커뮤니티에서 자유게시판, 익명게시판, 후기, 썰, 질문과 라이브 소식을 확인하세요." />
-  <meta name="keywords" content="미맨, 미드나잇맨즈, 미드나잇 맨즈, 남성 유흥 커뮤니티, 최저가 업소 추천, 업소 후기, 업소 정보, 실시간 인기글, 강남의밤" />
+  <meta name="description" content="강남 유흥 커뮤니티 미드나잇 맨즈. 하이퍼블릭, 쩜오, 텐프로, 일프로, 텐카페, 호빠 등 업종별 업소 정보와 초이스톡·엔트리 실시간 출근부, 리얼 후기를 확인하세요." />
+  <meta name="keywords" content="미맨, 미드나잇맨즈, 미드나잇 맨즈, 강남 유흥, 유흥, 남성 유흥 커뮤니티, 하이퍼블릭, 하퍼, 쩜오, 텐프로, 일프로, 텐카페, 호빠, 초이스톡, 엔트리, 강남 룸, 수원 룸, 강서구 룸, 최저가 업소 추천, 업소 후기, 업소 정보, 강남의밤" />
+  <meta name="geo.region" content="KR-11" />
+  <meta name="geo.placename" content="서울 강남" />
+  <meta property="og:locale" content="ko_KR" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Midnight Men's" />
   <meta property="og:title" content="미드나잇 맨즈" />
@@ -20,16 +23,113 @@
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://nightmens.com/" />
   <link rel="alternate" type="application/rss+xml" title="Midnight Men's RSS" href="https://nightmens.com/rss.xml" />
+  <link rel="alternate" type="text/plain" title="LLMs" href="https://nightmens.com/llms.txt" />
   <link rel="icon" type="image/png" href="/src/assets/live-avatars/brand-logo3.png" />
   <link rel="preconnect" href="https://unpkg.com" crossorigin />
   <link rel="dns-prefetch" href="https://unpkg.com" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
+  <!-- 배너 이미지가 올라가는 S3 호스트에 미리 연결해 첫 배너 표시를 앞당깁니다. -->
+  <link rel="preconnect" href="https://mnms-public-prod.s3.us-east-2.amazonaws.com" />
   <link rel="stylesheet" href="/src/assets/styles.css" />
+  <!-- 모든 페이지가 쓰는 공통 CSS는 JS 실행을 기다리지 않고 바로 받습니다. (PageRenderer가 같은 href를 재사용) -->
+  <link rel="stylesheet" href="/src/styles/common.css" />
+  <link rel="stylesheet" href="/src/styles/layout.css" />
+  <link rel="stylesheet" href="/src/styles/components.css" />
+  <script>
+    /* 홈/커뮤니티 상단 배너를 앱(Vue) 로딩과 동시에 미리 받아 두고, 지난 방문의 배너 목록은 localStorage에 저장해 즉시 그립니다. */
+    (function () {
+      var CACHE_PREFIX = 'mnms:top-ads:v1:';
+      var CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+      var DEFAULT_MAX_AGE_MS = 30 * 1000;
+      var entries = {};
+      var preloadedImages = {};
+
+      function getPlacement(pathname) {
+        if (pathname === '/') return 'HOME';
+        if (pathname === '/community' || pathname.indexOf('/community/') === 0) return 'COMMUNITY';
+        return null;
+      }
+
+      function readCache(placement) {
+        try {
+          var saved = JSON.parse(window.localStorage.getItem(CACHE_PREFIX + placement) || 'null');
+          if (!saved || !Array.isArray(saved.ads) || Date.now() - saved.savedAt > CACHE_MAX_AGE_MS) return null;
+          return saved.ads;
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function writeCache(placement, ads) {
+        try {
+          window.localStorage.setItem(CACHE_PREFIX + placement, JSON.stringify({ savedAt: Date.now(), ads: ads }));
+        } catch (error) { /* 저장 공간 부족/사생활 보호 모드는 무시 */ }
+      }
+
+      function preloadImages(ads, options) {
+        var limit = options && options.limit ? options.limit : Infinity;
+        (ads || []).slice(0, limit).forEach(function (ad, index) {
+          var url = ad && ad.imageUrl;
+          if (!url || preloadedImages[url]) return;
+          var image = new Image();
+          image.decoding = 'async';
+          image.fetchPriority = index === 0 && options && options.highPriority ? 'high' : 'low';
+          image.src = url;
+          preloadedImages[url] = image;
+        });
+      }
+
+      function fetchAds(placement, options) {
+        var maxAgeMs = options && options.maxAgeMs ? options.maxAgeMs : DEFAULT_MAX_AGE_MS;
+        var entry = entries[placement];
+        if (entry && Date.now() - entry.at < maxAgeMs) return entry.promise;
+
+        var promise = window.fetch('/api/live/top-ads?placement=' + encodeURIComponent(placement), {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' }
+        })
+          .then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+          })
+          .then(function (payload) {
+            var ads = Array.isArray(payload && payload.content) ? payload.content : [];
+            writeCache(placement, ads);
+            preloadImages(ads, { highPriority: true });
+            return ads;
+          });
+        promise.catch(function () {
+          if (entries[placement] && entries[placement].promise === promise) delete entries[placement];
+        });
+        entries[placement] = { at: Date.now(), promise: promise };
+        return promise;
+      }
+
+      window.MNMS_TOP_ADS_PREFETCH = { fetch: fetchAds, readCache: readCache };
+
+      var current = getPlacement(window.location.pathname);
+      if (!current) return;
+      preloadImages(readCache(current), { highPriority: true });
+      fetchAds(current);
+
+      // 홈↔커뮤니티 이동 시에도 바로 보이도록, 다른 위치 배너는 브라우저가 한가할 때 첫 장만 미리 받습니다.
+      var other = current === 'HOME' ? 'COMMUNITY' : 'HOME';
+      var warmOther = function () {
+        var cached = readCache(other);
+        if (cached) preloadImages(cached, { limit: 1 });
+        else fetchAds(other).catch(function () {});
+      };
+      if ('requestIdleCallback' in window) window.requestIdleCallback(warmOther, { timeout: 5000 });
+      else window.setTimeout(warmOther, 3000);
+    })();
+  </script>
   <script>document.documentElement.classList.add('js-enabled');</script>
   <style>
     /* JS가 동작하는 브라우저에서는 Vue 마운트 전까지 크롤러용 본문을 숨깁니다. */
     .js-enabled .seo-fallback { visibility: hidden; }
+    /* 크롤러용 목록 링크(게시글·업체·페이지 번호)는 JS 브라우저에서 자리도 차지하지 않게 합니다. */
+    .js-enabled .seo-fallback section, .js-enabled .seo-fallback nav { display: none; }
     .seo-fallback { max-width: 720px; margin: 0 auto; padding: 24px 16px; color: #8a8a8a; font-size: 14px; line-height: 1.7; word-break: keep-all; }
     .seo-fallback h1 { font-size: 20px; margin: 12px 0; }
     .seo-fallback a { color: inherit; }
@@ -38,16 +138,21 @@
   <script type="importmap">
     {
       "imports": {
-        "vue": "https://unpkg.com/vue@3/dist/vue.esm-browser.prod.js",
-        "vue-router": "https://unpkg.com/vue-router@4/dist/vue-router.esm-browser.prod.js"
+        "vue": "https://unpkg.com/vue@3.5.47/dist/vue.esm-browser.prod.js",
+        "vue-router": "https://unpkg.com/vue-router@4.6.5/dist/vue-router.esm-browser.prod.js"
       }
     }
   </script>
+  <!-- import map 뒤에 있어야 합니다(앞에 두면 import map이 무시됨). 버전을 고정해 unpkg 302 왕복을 없애고 main.js와 동시에 받습니다. -->
+  <link rel="modulepreload" href="https://unpkg.com/vue@3.5.47/dist/vue.esm-browser.prod.js" crossorigin />
+  <link rel="modulepreload" href="https://unpkg.com/vue-router@4.6.5/dist/vue-router.esm-browser.prod.js" crossorigin />
+  <link rel="modulepreload" href="/src/main.js" />
 </head>
 <body>
   <div id="app"></div>
-  <script src="https://cdn.jsdelivr.net/npm/devtools-detector@2.0.25/lib/devtools-detector.js"></script>
-  <script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.5/kakao.min.js"></script>
+  <!-- defer: HTML 파싱을 막지 않고, main.js(module)보다 먼저 문서 순서대로 실행됩니다. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/devtools-detector@2.0.25/lib/devtools-detector.js"></script>
+  <script defer src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.5/kakao.min.js"></script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

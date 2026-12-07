@@ -179,6 +179,25 @@ async function getLiveAds(req, res, next) {
   }
 }
 
+// 상단 배너는 모든 방문자에게 같은 목록이라 짧게 메모리 캐시합니다.
+// (요청마다 경매 정산 확인 + DB 조회를 하지 않도록. 관리자 숨김 등은 최대 TTL만큼 늦게 반영됩니다.)
+const TOP_ADS_CACHE_TTL_MS = 20 * 1000;
+const topAdsCache = new Map();
+
+function listTopAdsCached(placement) {
+  const cached = topAdsCache.get(placement);
+  if (cached && Date.now() - cached.at < TOP_ADS_CACHE_TTL_MS) {
+    return cached.promise;
+  }
+
+  const promise = bannerAuctionModel.listExposedBannerAds(placement);
+  topAdsCache.set(placement, { at: Date.now(), promise });
+  promise.catch(() => {
+    if (topAdsCache.get(placement)?.promise === promise) topAdsCache.delete(placement);
+  });
+  return promise;
+}
+
 async function getTopAds(req, res, next) {
   try {
     const placement = String(req.query.placement || 'HOME').trim().toUpperCase();
@@ -186,7 +205,8 @@ async function getTopAds(req, res, next) {
       return res.status(400).json({ message: '유효한 상단 광고 위치값이 필요합니다.' });
     }
 
-    const ads = await bannerAuctionModel.listExposedBannerAds(placement);
+    const ads = await listTopAdsCached(placement);
+    res.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
     return res.json({
       placement,
       content: ads,

@@ -515,19 +515,38 @@ async function findPostDetailBySlug(slug, options = {}) {
 }
 
 
-async function listSeoSitemapPosts(limit = 300) {
+// 검색엔진 색인 제외 게시판(내용이 짧은 출석 글 등)입니다. server.js의 SEO_NOINDEX_BOARD_TYPES와 같게 유지하세요.
+const SEO_EXCLUDED_BOARD_TYPES = ['ATTENDANCE'];
+const SEO_EXCLUDED_BOARD_SQL = SEO_EXCLUDED_BOARD_TYPES.map(() => '?').join(', ');
+
+async function listSeoSitemapPosts(limit = 300, offset = 0) {
   const pool = getPool();
-  const safeLimit = Math.min(Math.max(Number(limit) || 300, 1), 1000);
+  const safeLimit = Math.min(Math.max(Number(limit) || 300, 1), 50000);
+  const safeOffset = Math.max(Number(offset) || 0, 0);
   const [rows] = await pool.query(
     `SELECT id, title, created_at AS createdAt, updated_at AS updatedAt
        FROM posts
       WHERE is_deleted = 0
         AND is_hidden = 0
-      ORDER BY updated_at DESC, id DESC
-      LIMIT ?`,
-    [safeLimit]
+        AND UPPER(COALESCE(board_type, '')) NOT IN (${SEO_EXCLUDED_BOARD_SQL})
+      ORDER BY id DESC
+      LIMIT ? OFFSET ?`,
+    [...SEO_EXCLUDED_BOARD_TYPES, safeLimit, safeOffset]
   );
   return rows;
+}
+
+async function countSeoSitemapPosts() {
+  const pool = getPool();
+  const [rows] = await pool.query(
+    `SELECT COUNT(*) AS total
+       FROM posts
+      WHERE is_deleted = 0
+        AND is_hidden = 0
+        AND UPPER(COALESCE(board_type, '')) NOT IN (${SEO_EXCLUDED_BOARD_SQL})`,
+    SEO_EXCLUDED_BOARD_TYPES
+  );
+  return Number(rows[0]?.total || 0);
 }
 
 
@@ -539,9 +558,10 @@ async function listSeoRssPosts(limit = 50) {
        FROM posts
       WHERE is_deleted = 0
         AND is_hidden = 0
+        AND UPPER(COALESCE(board_type, '')) NOT IN (${SEO_EXCLUDED_BOARD_SQL})
       ORDER BY COALESCE(updated_at, created_at) DESC, id DESC
       LIMIT ?`,
-    [safeLimit]
+    [...SEO_EXCLUDED_BOARD_TYPES, safeLimit]
   );
   return rows;
 }
@@ -1075,6 +1095,7 @@ module.exports = {
   findPostDetailById,
   findPostDetailBySlug,
   listSeoSitemapPosts,
+  countSeoSitemapPosts,
   listSeoRssPosts,
   findAdjacentPosts,
   findPostByIdIncludingDeleted,

@@ -1175,7 +1175,7 @@ async function findPublicBusinessAdBySlug(slug) {
 async function listSeoSitemapBusinessAds(limit = 300) {
   await renewExpiredBusinessAdsWithStamp();
   const pool = getPool();
-  const safeLimit = Math.min(Math.max(Number(limit) || 300, 1), 1000);
+  const safeLimit = Math.min(Math.max(Number(limit) || 300, 1), 50000);
   const [rows] = await pool.query(
     `SELECT id, title, business_name AS businessName, activated_at AS activatedAt, created_at AS createdAt, updated_at AS updatedAt
        FROM business_ads

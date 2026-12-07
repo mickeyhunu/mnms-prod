@@ -60,6 +60,17 @@ function getCommunityBoardPath(boardType) {
     return slug ? `/community/${slug}` : '/community';
 }
 
+// 주소의 ?page=N(1부터 시작)을 내부 페이지 번호(0부터 시작)로 바꿉니다. 검색엔진이 2페이지 이후 글 목록도 수집할 수 있게 합니다.
+function getPageFromLocation() {
+    const pageParam = Number(new URLSearchParams(window.location.search || '').get('page'));
+    return Number.isInteger(pageParam) && pageParam > 1 ? pageParam - 1 : 0;
+}
+
+function getCommunityPageHref(page, boardType = currentBoardType) {
+    const basePath = getCommunityBoardPath(boardType);
+    return page > 0 ? `${basePath}?page=${page + 1}` : basePath;
+}
+
 function syncActiveBoardTab(tabs) {
     tabs.forEach((tab) => {
         tab.classList.toggle('active', tab.dataset.boardType === currentBoardType);
@@ -87,7 +98,7 @@ async function initIndexPage() {
         });
     }
 
-    const postsPromise = loadPosts(0);
+    const postsPromise = loadPosts(getPageFromLocation());
     loadBestPosts().catch(() => {
         // 베스트 게시글은 개별적으로 실패 처리하므로 초기 게시글 로딩을 막지 않는다.
     });
@@ -754,16 +765,16 @@ function updatePagination() {
 
     let html = '';
     if (blockStart > 0) {
-        html += `<a href="#" class="page-nav page-nav-prev" data-page="${blockStart - 1}">이전</a>`;
+        html += `<a href="${getCommunityPageHref(blockStart - 1)}" class="page-nav page-nav-prev" data-page="${blockStart - 1}">이전</a>`;
     }
 
     for (let i = blockStart; i < blockEnd; i += 1) {
         const activeClass = i === currentPage ? 'active' : '';
-        html += `<a href="#" class="page ${activeClass}" data-page="${i}">${i + 1}</a>`;
+        html += `<a href="${getCommunityPageHref(i)}" class="page ${activeClass}" data-page="${i}">${i + 1}</a>`;
     }
 
     if (blockEnd < totalPages) {
-        html += `<a href="#" class="page-nav page-nav-next" data-page="${blockEnd}">다음</a>`;
+        html += `<a href="${getCommunityPageHref(blockEnd)}" class="page-nav page-nav-next" data-page="${blockEnd}">다음</a>`;
     }
 
     pagination.innerHTML = html;
@@ -772,6 +783,10 @@ function updatePagination() {
             event.preventDefault();
             const target = Number(link.dataset.page);
             if (!isLoading && target !== currentPage) {
+                // 검색 중이 아닐 때만 주소에 페이지 번호를 남깁니다. (새로고침·뒤로가기 시 같은 페이지 유지)
+                if (!searchState.keyword) {
+                    window.history.pushState({}, '', getCommunityPageHref(target));
+                }
                 loadPosts(target, { scrollToTop: true });
             }
         });
@@ -834,7 +849,7 @@ function initBoardTabs() {
         setupCommunityActions();
         updateBestPostsVisibility();
         loadBestPosts();
-        loadPosts(0);
+        loadPosts(getPageFromLocation());
     });
 }
 

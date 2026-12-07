@@ -135,7 +135,9 @@ function ensureScript(src, { persistent = false } = {}) {
 
     const script = existingNode || document.createElement('script');
     script.src = publicSrc;
-    script.defer = true;
+    // 동적으로 넣은 스크립트는 기본이 async라 순서가 보장되지 않습니다.
+    // async=false로 두면 여러 개를 한꺼번에 병렬 다운로드하면서도 넣은 순서대로 실행됩니다.
+    script.async = false;
     script.dataset.assetType = 'persistent-script';
 
     const promise = new Promise((resolve) => {
@@ -157,7 +159,7 @@ function ensureScript(src, { persistent = false } = {}) {
 
   const script = document.createElement('script');
   script.src = publicSrc;
-  script.defer = true;
+  script.async = false;
   script.dataset.assetType = 'page-script';
 
   const promise = new Promise((resolve) => {
@@ -227,19 +229,22 @@ export default {
     };
 
     const injectScripts = async () => {
-      for (const src of GLOBAL_SCRIPTS) {
-        await ensureScript(src, { persistent: true });
-      }
+      // 예전에는 스크립트를 하나 받고 실행한 뒤 다음 것을 받는 직렬 방식이라 파일 수만큼 왕복이 쌓였습니다.
+      // 이제 모두 한 번에 DOM에 넣어 병렬로 받고, async=false 덕분에 실행 순서는 그대로 유지됩니다.
+      const globalScriptPromises = GLOBAL_SCRIPTS.map((src) => ensureScript(src, { persistent: true }));
 
       const pageScripts = (pageConfig.value.scripts || []).filter(
         (src) => !GLOBAL_SCRIPTS.includes(src)
       );
 
-      for (const src of pageScripts) {
-        const script = await ensureScript(src);
+      const pageScriptPromises = pageScripts.map((src) => ensureScript(src));
+
+      await Promise.all(globalScriptPromises);
+      const loadedPageScripts = await Promise.all(pageScriptPromises);
+      loadedPageScripts.forEach((script) => {
         script.dataset.page = props.page;
         injectedNodes.push(script);
-      }
+      });
     };
 
     const runPersistentInitializers = () => {

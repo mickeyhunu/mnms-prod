@@ -40,6 +40,7 @@ setLiveStoreBiddableChecker(async (storeNo) => {
   return stores.some((store) => Number(store.storeNo) === Number(storeNo));
 });
 const { createSeoSlugWithId } = require('./src/backend/utils/seoSlug');
+const seoKeywords = require('./src/backend/config/seoKeywords');
 const { ensureS3BucketExists, isS3UploadEnabled, s3BucketName } = require('./src/backend/config/s3');
 
 const app = express();
@@ -120,22 +121,35 @@ app.all('/kcp/callback', authController.handleKcpCallback);
 
 
 const HIDDEN_SEARCH_KEYWORD = '강남의밤';
+const {
+  CORE_KEYWORDS: SEO_CORE_KEYWORDS,
+  GENRE_KEYWORDS: SEO_GENRE_KEYWORDS,
+  LIVE_FEATURE_KEYWORDS: SEO_LIVE_KEYWORDS,
+  POPULAR_SEARCH_TERMS: SEO_POPULAR_TERMS,
+  NIGHTLIFE_REGIONS: SEO_REGIONS,
+  GENRE_DEFINITIONS: SEO_GENRE_DEFINITIONS,
+  uniqueKeywords
+} = seoKeywords;
+const SEO_GENRE_SUMMARY = '하이퍼블릭(하퍼), 쩜오, 텐프로, 일프로, 텐카페, 가라오케, 셔츠룸, 호빠';
+const SEO_REGION_SUMMARY = '강남, 역삼, 선릉, 논현, 강서구, 수원 등';
 
 const SEO_PAGE_CONFIG = {
   '/': {
     title: '남성 유흥 커뮤니티 홈 | 미드나잇 맨즈',
-    description: '최저가 업소 추천, 실시간 인기 후기, 지역별 업소 정보를 한 번에 확인하세요.',
-    keywords: ['미맨', '미드나잇맨즈', '미드나잇 맨즈', '남성 유흥 커뮤니티', '최저가 업소 추천', '업소 후기', '업소 정보', '실시간 인기글', HIDDEN_SEARCH_KEYWORD]
+    description: `강남 유흥 커뮤니티 미드나잇 맨즈. ${SEO_GENRE_SUMMARY} 등 업종별 업소 정보와 초이스톡·엔트리 실시간 출근부, 리얼 후기, 최저가 업소 추천을 한 번에 확인하세요.`,
+    keywords: uniqueKeywords(['미맨', '미드나잇맨즈', '미드나잇 맨즈', '남성 유흥 커뮤니티', ...SEO_CORE_KEYWORDS, ...SEO_GENRE_KEYWORDS.slice(0, 20), '초이스톡', '엔트리', '실시간 출근부', ...SEO_POPULAR_TERMS, '최저가 업소 추천', '업소 후기', '업소 정보', '실시간 인기글', HIDDEN_SEARCH_KEYWORD]),
+    bodyText: `미드나잇 맨즈는 강남 유흥을 중심으로 전국 화류계 정보를 나누는 남성 유흥 커뮤니티입니다. ${SEO_GENRE_SUMMARY} 등 업종별 업체정보, ${SEO_REGION_SUMMARY} 지역별 업소 정보, 초이스톡·엔트리 실시간 출근부, 회원 리얼 후기와 질문 게시판을 제공합니다.`
   },
   '/community': {
     title: '유흥 소통 커뮤니티 | 미드나잇 맨즈',
-    description: '자유·익명·후기 게시판에서 최저가 업소 추천과 리얼 리뷰 후기를 탐색해보세요.',
-    keywords: ['업소 추천 커뮤니티', '리뷰 후기', '최저가 업소', '익명 게시판', '남성 커뮤니티', HIDDEN_SEARCH_KEYWORD]
+    description: '강남 유흥 커뮤니티 자유·익명·후기 게시판에서 하이퍼블릭, 쩜오, 텐프로, 텐카페 등 업소 추천과 리얼 리뷰 후기를 탐색해보세요.',
+    keywords: uniqueKeywords(['업소 추천 커뮤니티', '리뷰 후기', '최저가 업소', '익명 게시판', '남성 커뮤니티', '유흥 커뮤니티', '강남 유흥', '유흥 후기', '하이퍼블릭 후기', '쩜오 후기', '텐프로 후기', '텐카페 후기', '호빠 후기', HIDDEN_SEARCH_KEYWORD])
   },
   '/business-info': {
     title: '업체정보 | 미드나잇 맨즈',
-    description: '등록된 업체 정보를 지역과 업종별로 확인하세요.',
-    keywords: ['업체정보', '지역별 업체', '업종별 업체', '미드나잇 맨즈', HIDDEN_SEARCH_KEYWORD]
+    description: `강남·수원·강서구 등 지역별, ${SEO_GENRE_SUMMARY} 등 업종별 유흥업소 업체정보를 확인하세요.`,
+    keywords: uniqueKeywords(['업체정보', '지역별 업체', '업종별 업체', '유흥업소 정보', ...SEO_REGIONS.map((region) => `${region} 룸`), ...SEO_GENRE_KEYWORDS, ...SEO_POPULAR_TERMS.slice(0, 5), '미드나잇 맨즈', HIDDEN_SEARCH_KEYWORD]),
+    bodyText: `미드나잇 맨즈 업체정보에서 ${SEO_REGION_SUMMARY} 지역별, ${SEO_GENRE_SUMMARY} 등 업종별로 등록된 유흥업소의 영업시간, 위치, 상세 소개를 확인할 수 있습니다.`
   },
   '/play': {
     title: 'PLAY | 미드나잇 맨즈',
@@ -149,8 +163,9 @@ const SEO_PAGE_CONFIG = {
   },
   '/play/live': {
     title: '실시간 출근부 웨이팅 초톡 | 미드나잇 맨즈',
-    description: '실시간 업소 출근부 웨이팅 초이스, 엔트리 현황, 오늘의 추천 정보를 빠르게 확인하세요.',
-    keywords: ['실시간 업소', '라이브 정보', '오늘의 추천 업소', '엔트리 현황', '지역 업소', HIDDEN_SEARCH_KEYWORD]
+    description: '강남 하이퍼블릭·가라오케·쩜오 실시간 출근부와 웨이팅, 초이스톡(초톡), 엔트리 현황, 오늘의 추천 정보를 빠르게 확인하세요.',
+    keywords: uniqueKeywords(['실시간 업소', '라이브 정보', '오늘의 추천 업소', '엔트리 현황', '지역 업소', ...SEO_LIVE_KEYWORDS, '강남 하이퍼블릭', '강남 가라오케', '강남 쩜오', '하퍼 엔트리', '쩜오 초이스톡', HIDDEN_SEARCH_KEYWORD]),
+    bodyText: '미드나잇 맨즈 LIVE는 강남 하이퍼블릭(하퍼), 가라오케, 쩜오 업소의 실시간 출근부, 웨이팅, 초이스톡(초톡), 엔트리 현황을 모아 보여주는 실시간 정보 페이지입니다.'
   },
   '/play/rbti': {
     title: 'RBTI 룸MBTI 룸비티아이 테스트 | 미드나잇 맨즈',
@@ -165,7 +180,8 @@ const SEO_PAGE_CONFIG = {
   '/play/wiki': {
     title: '룸빵위키 | 화류계 유흥업소 용어사전 | 미드나잇 맨즈',
     description: '룸빵위키에서 화류계 유흥업소 용어와 은어를 카테고리별로 검색하고 쉽게 확인하세요.',
-    keywords: ['룸빵위키', '화류계 용어', '화류업계 용어', '화류 용어사전', '유흥 용어', '룸빵 용어', '미드나잇 맨즈']
+    keywords: ['룸빵위키', '화류계 용어', '화류업계 용어', '화류 용어사전', '유흥 용어', '룸빵 용어', '하이퍼블릭 뜻', '하퍼 뜻', '쩜오 뜻', '텐프로 뜻', '일프로 뜻', '텐카페 뜻', '초이스톡 뜻', '엔트리 뜻', '미드나잇 맨즈'],
+    structuredDataType: 'DefinedTermSet'
   },
   '/support': {
     title: '공지 및 고객지원 | 미드나잇 맨즈',
@@ -201,13 +217,16 @@ Object.entries(COMMUNITY_BOARD_SEO).forEach(([slug, board]) => {
   SEO_PAGE_CONFIG[`/community/${slug}`] = {
     title: `${board.name} | 남성 유흥 커뮤니티 | 미드나잇 맨즈`,
     description: board.description,
-    keywords: [...board.keywords, '남성 유흥 커뮤니티', '미드나잇 맨즈', HIDDEN_SEARCH_KEYWORD],
+    keywords: uniqueKeywords([...board.keywords, '남성 유흥 커뮤니티', '강남 유흥', '유흥 커뮤니티', '미드나잇 맨즈', HIDDEN_SEARCH_KEYWORD]),
     breadcrumbs: [
       { name: '커뮤니티', path: '/community' },
       { name: board.name, path: `/community/${slug}` }
     ]
   };
 });
+
+// 게시글 색인 제외 게시판입니다. postModel.js의 SEO_EXCLUDED_BOARD_TYPES와 같게 유지하세요.
+const SEO_NOINDEX_BOARD_SLUGS = new Set(['attendance']);
 
 const NOINDEX_PATH_PREFIXES = ['/admin/', '/my-page/', '/my-inquiries/', '/piece-chat/', '/@'];
 
@@ -310,6 +329,8 @@ function createDefaultSeo(pathname) {
     robots: noindex ? 'noindex, nofollow' : 'index, follow',
     ogType: 'website',
     imageUrl: DEFAULT_SHARE_IMAGE_URL,
+    bodyText: routeConfig.bodyText || '',
+    structuredDataType: routeConfig.structuredDataType || '',
     breadcrumbs: routeConfig.breadcrumbs || (basePath !== '/' && routeConfig.title
       ? [{ name: routeConfig.title.split(' | ')[0], path: basePath }]
       : [])
@@ -367,14 +388,20 @@ async function createPostSeo(req) {
     const boardSlug = String(post.boardType || '').toLowerCase();
     const board = COMMUNITY_BOARD_SEO[boardSlug];
     const isAnonymousBoard = boardSlug === 'anon';
+    const isNoindexBoard = SEO_NOINDEX_BOARD_SLUGS.has(boardSlug);
 
     return {
       title: `${titleText} | ${board ? `${board.name} | ` : ''}미드나잇 맨즈`,
       description,
-      keywords: [board?.name, '업소 리뷰', '방문 후기', '업소 가격 정보', '추천 업소', '커뮤니티 후기'].filter(Boolean),
+      keywords: uniqueKeywords([
+        board?.name,
+        ...seoKeywords.findGenreKeywords(`${titleText} ${stripHtml(post.content || '').slice(0, 2000)}`).slice(0, 8),
+        '업소 리뷰', '방문 후기', '업소 가격 정보', '추천 업소', '커뮤니티 후기', '유흥 커뮤니티'
+      ]),
       canonicalUrl: absoluteUrl(canonicalPath),
       canonicalSlug,
-      robots: 'index, follow',
+      // 출석 글처럼 내용이 짧은 게시판은 색인에서 제외하고 링크만 따라가게 합니다.
+      robots: isNoindexBoard ? 'noindex, follow' : 'index, follow',
       ogType: 'article',
       imageUrl: imageUrl ? absoluteUrl(imageUrl) : DEFAULT_SHARE_IMAGE_URL,
       publishedTime: post.createdAt,
@@ -408,6 +435,13 @@ async function createBusinessAdSeo(req) {
     const titleText = stripHtml(ad.title || ad.businessName || '업체정보 상세');
     const locationText = [ad.region, ad.district, ad.category].map((item) => stripHtml(item)).filter(Boolean).join(' ');
     const description = truncateText(ad.description, 150) || `${locationText ? `${locationText} ` : ''}${titleText} 업체정보를 확인하세요.`;
+    const businessKeywords = seoKeywords.buildBusinessKeywords({
+      region: stripHtml(ad.region || ''),
+      district: stripHtml(ad.district || ''),
+      category: stripHtml(ad.category || ''),
+      title: titleText,
+      businessName: stripHtml(ad.businessName || '')
+    });
     // 업체 상세 조회는 제목 기반 slug를 사용하므로 리다이렉트 대상도 같은 기준으로 맞춥니다.
     const canonicalSlug = createSeoSlugWithId(ad.title || ad.businessName, ad.id, 'business');
     const canonicalPath = `/business-info/${encodeURIComponent(canonicalSlug)}`;
@@ -415,7 +449,7 @@ async function createBusinessAdSeo(req) {
     return {
       title: `${titleText}${locationText ? ` | ${locationText}` : ''} | 미드나잇 맨즈`,
       description,
-      keywords: ['업체정보', titleText, ad.region, ad.district, ad.category, '미드나잇 맨즈', HIDDEN_SEARCH_KEYWORD].filter(Boolean),
+      keywords: uniqueKeywords([...businessKeywords, '업체정보', '미드나잇 맨즈', HIDDEN_SEARCH_KEYWORD]),
       canonicalUrl: absoluteUrl(canonicalPath),
       canonicalSlug,
       robots: 'index, follow',
@@ -463,6 +497,12 @@ function toIsoDate(value) {
 // 사이트 이름 검색(줄임말 "미맨" 포함)용 대체 이름입니다.
 const BRAND_ALTERNATE_NAMES = ['미드나잇 맨즈', '미드나잇맨즈', '미맨', 'Midnight Mens'];
 
+// 사이트 전체 주제(검색엔진·생성형 AI가 사이트 성격을 파악하는 데 사용)입니다.
+const SITE_TOPIC_KEYWORDS = uniqueKeywords([
+  '강남 유흥', '유흥 커뮤니티', '하이퍼블릭', '쩜오', '텐프로', '일프로', '텐카페', '가라오케', '셔츠룸', '호빠',
+  '초이스톡', '엔트리', '실시간 출근부', '강남 룸', '수원 룸', '강서구 룸', '유흥업소 후기', '화류계 용어'
+]);
+
 function buildStructuredData(seo) {
   const websiteId = `${SITE_ORIGIN}/#website`;
   const organizationId = `${SITE_ORIGIN}/#organization`;
@@ -476,6 +516,9 @@ function buildStructuredData(seo) {
       alternateName: BRAND_ALTERNATE_NAMES,
       url: `${SITE_ORIGIN}/`,
       inLanguage: 'ko-KR',
+      description: '강남 유흥을 중심으로 전국 화류계 업소 정보, 실시간 출근부, 후기를 나누는 남성 유흥 커뮤니티',
+      keywords: SITE_TOPIC_KEYWORDS.join(', '),
+      about: SITE_TOPIC_KEYWORDS.slice(0, 12).map((name) => ({ '@type': 'Thing', name })),
       publisher: { '@id': organizationId }
     },
     {
@@ -484,7 +527,9 @@ function buildStructuredData(seo) {
       name: "Midnight Men's",
       alternateName: BRAND_ALTERNATE_NAMES,
       url: `${SITE_ORIGIN}/`,
-      logo: { '@type': 'ImageObject', url: DEFAULT_SHARE_IMAGE_URL }
+      logo: { '@type': 'ImageObject', url: DEFAULT_SHARE_IMAGE_URL },
+      knowsAbout: SITE_TOPIC_KEYWORDS,
+      areaServed: { '@type': 'Country', name: 'KR' }
     },
     {
       '@type': 'WebPage',
@@ -493,6 +538,7 @@ function buildStructuredData(seo) {
       description: seo.description,
       url: seo.canonicalUrl,
       inLanguage: 'ko-KR',
+      ...(seo.keywords?.length ? { keywords: seo.keywords.join(', ') } : {}),
       isPartOf: { '@id': websiteId },
       primaryImageOfPage: { '@type': 'ImageObject', url: seo.imageUrl },
       ...(breadcrumbs.length > 1 ? { breadcrumb: { '@id': `${seo.canonicalUrl}#breadcrumb` } } : {}),
@@ -534,6 +580,24 @@ function buildStructuredData(seo) {
     });
   }
 
+  if (seo.structuredDataType === 'DefinedTermSet') {
+    const termSetId = `${seo.canonicalUrl}#terms`;
+    graph.push({
+      '@type': 'DefinedTermSet',
+      '@id': termSetId,
+      name: '룸빵위키 화류계 유흥업소 용어사전',
+      inLanguage: 'ko-KR',
+      url: seo.canonicalUrl,
+      hasDefinedTerm: SEO_GENRE_DEFINITIONS.map((item) => ({
+        '@type': 'DefinedTerm',
+        name: item.term,
+        ...(item.alternateName ? { alternateName: item.alternateName } : {}),
+        description: item.description,
+        inDefinedTermSet: { '@id': termSetId }
+      }))
+    });
+  }
+
   if (seo.structuredDataType === 'LocalBusiness') {
     const hasAddress = Boolean(seo.addressRegion || seo.addressLocality);
     graph.push({
@@ -543,6 +607,7 @@ function buildStructuredData(seo) {
       description: seo.description,
       image: seo.imageUrl,
       url: seo.canonicalUrl,
+      ...(seo.keywords?.length ? { keywords: seo.keywords.join(', ') } : {}),
       ...(hasAddress ? {
         address: {
           '@type': 'PostalAddress',
@@ -581,10 +646,20 @@ function renderSeoFallbackBody(seo) {
     `<h1>${escapeHtml(seo.headline || String(seo.title).split(' | ')[0])}</h1>`,
     metaLine ? `<p>${metaLine}</p>` : '',
     `<p>${escapeHtml(bodyText)}</p>`,
+    renderSeoListLinks(seo.listLinks),
     '</main>',
     navHtml,
     '</div>'
   ].filter(Boolean).join('');
+}
+
+function renderSeoListLinks(listLinks) {
+  if (!listLinks) return '';
+  const linkList = (items) => items.map((item) => `<li><a href="${escapeHtml(item.path)}">${escapeHtml(item.name)}</a></li>`).join('');
+  return [
+    listLinks.posts?.length ? `<section aria-label="${escapeHtml(listLinks.listLabel)}"><ul>${linkList(listLinks.posts)}</ul></section>` : '',
+    listLinks.pages?.length > 1 ? `<nav aria-label="페이지"><ol>${linkList(listLinks.pages)}</ol></nav>` : ''
+  ].join('');
 }
 
 function renderSeoHtml(indexHtml, seo) {
@@ -777,46 +852,147 @@ function listStaticSitemapUrls() {
     }));
 }
 
-async function buildSitemapXml() {
-  const staticUrls = listStaticSitemapUrls();
+const SITEMAP_POSTS_PER_FILE = 10000;
+const SITEMAP_XML_CACHE_CONTROL = `public, max-age=${ONE_HOUR_IN_SECONDS}, stale-while-revalidate=${ONE_DAY_IN_SECONDS}`;
 
-  let dynamicUrls = [];
-  if (isDatabaseReady) {
-    const [posts, businessAds] = await Promise.all([
-      postModel.listSeoSitemapPosts?.(1000).catch((error) => {
-        console.error('post sitemap generation failed:', error.message);
-        return [];
-      }) || [],
-      adminModel.listSeoSitemapBusinessAds?.(300).catch((error) => {
-        console.error('business sitemap generation failed:', error.message);
-        return [];
-      }) || []
-    ]);
-
-    dynamicUrls = [
-      ...posts.map((post) => ({
-        loc: absoluteUrl(`/post-detail/${encodeURIComponent(createSeoSlugWithId(post.title, post.id, 'post'))}`),
-        changefreq: 'weekly',
-        priority: '0.6',
-        lastmod: post.updatedAt || post.createdAt
-      })),
-      ...businessAds.map((ad) => ({
-        loc: absoluteUrl(`/business-info/${encodeURIComponent(createSeoSlugWithId(ad.title || ad.businessName, ad.id, 'business'))}`),
-        changefreq: 'daily',
-        priority: '0.7',
-        lastmod: ad.updatedAt || ad.activatedAt || ad.createdAt
-      }))
-    ];
-  }
-
+function renderUrlset(urls) {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...[...staticUrls, ...dynamicUrls].map(createSitemapUrl),
+    ...urls.map(createSitemapUrl),
     '</urlset>'
   ].join('\n');
 }
 
+// /sitemap.xml은 사이트맵 인덱스입니다. 게시글이 많아져도 빠짐없이 제출되도록 게시글 사이트맵을 1만 건 단위로 나눕니다.
+async function buildSitemapIndexXml() {
+  let postCount = 0;
+  if (isDatabaseReady) {
+    postCount = await postModel.countSeoSitemapPosts().catch((error) => {
+      console.error('post sitemap count failed:', error.message);
+      return 0;
+    });
+  }
+  const postFileCount = Math.max(1, Math.ceil(postCount / SITEMAP_POSTS_PER_FILE));
+  const today = formatSitemapDate(new Date());
+  const sitemapPaths = [
+    '/sitemap-pages.xml',
+    '/sitemap-business.xml',
+    ...Array.from({ length: postFileCount }, (_, index) => `/sitemap-posts-${index + 1}.xml`)
+  ];
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...sitemapPaths.map((sitemapPath) => [
+      '  <sitemap>',
+      `    <loc>${escapeXml(absoluteUrl(sitemapPath))}</loc>`,
+      `    <lastmod>${today}</lastmod>`,
+      '  </sitemap>'
+    ].join('\n')),
+    '</sitemapindex>'
+  ].join('\n');
+}
+
+function buildPagesSitemapXml() {
+  return renderUrlset(listStaticSitemapUrls());
+}
+
+async function buildBusinessSitemapXml() {
+  if (!isDatabaseReady) return renderUrlset([]);
+  const businessAds = await adminModel.listSeoSitemapBusinessAds(50000).catch((error) => {
+    console.error('business sitemap generation failed:', error.message);
+    return [];
+  });
+  return renderUrlset(businessAds.map((ad) => ({
+    loc: absoluteUrl(`/business-info/${encodeURIComponent(createSeoSlugWithId(ad.title || ad.businessName, ad.id, 'business'))}`),
+    changefreq: 'daily',
+    priority: '0.7',
+    lastmod: ad.updatedAt || ad.activatedAt || ad.createdAt
+  })));
+}
+
+async function buildPostsSitemapXml(fileNumber = 1) {
+  if (!isDatabaseReady) return renderUrlset([]);
+  const offset = (Math.max(1, fileNumber) - 1) * SITEMAP_POSTS_PER_FILE;
+  const posts = await postModel.listSeoSitemapPosts(SITEMAP_POSTS_PER_FILE, offset).catch((error) => {
+    console.error('post sitemap generation failed:', error.message);
+    return [];
+  });
+  return renderUrlset(posts.map((post) => ({
+    loc: absoluteUrl(`/post-detail/${encodeURIComponent(createSeoSlugWithId(post.title, post.id, 'post'))}`),
+    changefreq: 'weekly',
+    priority: '0.6',
+    lastmod: post.updatedAt || post.createdAt
+  })));
+}
+
+// 크롤러용 초기 HTML에 넣을 목록 링크입니다. (게시판 글 목록·페이지 번호, 업체 목록) Vue가 마운트되면 교체되어 화면에는 보이지 않습니다.
+const COMMUNITY_FALLBACK_PAGE_SIZE = 20; // 커뮤니티 화면(index.js pageSize)과 같은 값입니다.
+const BOARD_TYPE_BY_SLUG = Object.fromEntries(Object.keys(COMMUNITY_BOARD_SEO).map((slug) => [slug, slug.toUpperCase()]));
+
+function parseCommunityPageQuery(query = {}) {
+  const page = Number(Array.isArray(query.page) ? query.page[0] : query.page);
+  return Number.isInteger(page) && page > 1 ? page : 1;
+}
+
+function getCommunityBoardSlug(pathname = '') {
+  if (pathname === '/community') return '';
+  const match = String(pathname).match(/^\/community\/([a-z]+)$/);
+  return match && COMMUNITY_BOARD_SEO[match[1]] ? match[1] : null;
+}
+
+async function loadCommunityFallbackLinks(pathname, query) {
+  const boardSlug = getCommunityBoardSlug(pathname);
+  if (boardSlug === null || !isDatabaseReady) return null;
+  const pageNumber = parseCommunityPageQuery(query);
+
+  try {
+    const { rows, total } = await postModel.listPosts(pageNumber - 1, COMMUNITY_FALLBACK_PAGE_SIZE, {
+      boardType: boardSlug ? BOARD_TYPE_BY_SLUG[boardSlug] : 'ALL'
+    });
+    const totalPages = Math.max(1, Math.ceil(Number(total || 0) / COMMUNITY_FALLBACK_PAGE_SIZE));
+    const posts = (rows || [])
+      // 고객지원 공지(id가 'support-N')는 게시글 상세 주소가 아니므로 제외합니다.
+      .filter((post) => Number.isInteger(Number(post.id)) && !Number(post.isHidden || 0) && !Number(post.isDeleted || 0))
+      .map((post) => {
+        const title = stripHtml(post.title || '게시글');
+        return { name: title, path: `/post-detail/${encodeURIComponent(createSeoSlugWithId(title, post.id, 'post'))}` };
+      });
+    const basePath = pathname;
+    const pageHref = (number) => (number > 1 ? `${basePath}?page=${number}` : basePath);
+    const blockStart = Math.floor((pageNumber - 1) / 10) * 10 + 1;
+    const blockEnd = Math.min(blockStart + 9, totalPages);
+    const pages = [];
+    if (blockStart > 1) pages.push({ name: '이전', path: pageHref(blockStart - 1) });
+    for (let number = blockStart; number <= blockEnd; number += 1) pages.push({ name: String(number), path: pageHref(number) });
+    if (blockEnd < totalPages) pages.push({ name: '다음', path: pageHref(blockEnd + 1) });
+
+    return { pageNumber, totalPages, posts, pages, listLabel: '게시글 목록' };
+  } catch (error) {
+    console.error('community fallback links failed:', error.message);
+    return null;
+  }
+}
+
+async function loadBusinessFallbackLinks() {
+  if (!isDatabaseReady) return null;
+  try {
+    const ads = await adminModel.listPublicBusinessAds();
+    const items = (ads || []).slice(0, 300).map((ad) => {
+      const title = stripHtml(ad.title || ad.businessName || '업체정보');
+      const location = [ad.region, ad.district, ad.category].map((item) => stripHtml(item)).filter(Boolean).join(' ');
+      return {
+        name: location ? `${title} (${location})` : title,
+        path: `/business-info/${encodeURIComponent(createSeoSlugWithId(ad.title || ad.businessName, ad.id, 'business'))}`
+      };
+    });
+    return { posts: items, pages: [], listLabel: '업체 목록' };
+  } catch (error) {
+    console.error('business fallback links failed:', error.message);
+    return null;
+  }
+}
 
 async function sendSeoIndex(req, res, statusCode = 200) {
   if (!isKnownSpaPath(req.path)) {
@@ -841,6 +1017,20 @@ async function sendSeoIndex(req, res, statusCode = 200) {
 
   const indexHtml = await fs.promises.readFile(INDEX_HTML_PATH, 'utf8');
   const seo = dynamicSeo || createDefaultSeo(req.path);
+
+  if (!dynamicSeo) {
+    const listLinks = req.path === '/business-info'
+      ? await loadBusinessFallbackLinks()
+      : await loadCommunityFallbackLinks(req.path, req.query);
+    if (listLinks) {
+      seo.listLinks = listLinks;
+      // 2페이지 이후는 각자 대표 주소(canonical)를 가져야 검색엔진이 그 페이지의 글 링크까지 따라갑니다.
+      if (listLinks.pageNumber > 1) {
+        seo.canonicalUrl = absoluteUrl(`${req.path}?page=${listLinks.pageNumber}`);
+      }
+    }
+  }
+
   res.status(seo.notFound ? 404 : statusCode).type('html').send(renderSeoHtml(indexHtml, seo));
 }
 
@@ -923,20 +1113,40 @@ app.get('/robots.txt', (req, res) => {
     'Disallow: /register',
     'Disallow: /create',
     '',
+    // 생성형 AI 검색(GEO) 크롤러와 국내 검색 로봇에 공개 페이지 수집을 명시적으로 허용합니다.
+    ...['Yeti', 'Daumoa', 'Googlebot', 'Bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'GPTBot', 'PerplexityBot', 'ClaudeBot', 'Claude-SearchBot', 'Google-Extended'].flatMap((agent) => [
+      `User-agent: ${agent}`,
+      'Allow: /',
+      'Disallow: /admin',
+      'Disallow: /my-page',
+      'Disallow: /my-inquiries',
+      'Disallow: /login',
+      'Disallow: /register',
+      'Disallow: /create',
+      ''
+    ]),
     `Sitemap: ${absoluteUrl('/sitemap.xml')}`,
     `RSS: ${absoluteUrl('/rss.xml')}`,
+    `LLMs: ${absoluteUrl('/llms.txt')}`,
     ''
   ].join('\n'));
 });
 
 
-app.get('/sitemap.xml', (req, res, next) => {
-  buildSitemapXml()
-    .then((xml) => {
-      res.type('application/xml').set('Cache-Control', `public, max-age=${ONE_HOUR_IN_SECONDS}, stale-while-revalidate=${ONE_DAY_IN_SECONDS}`).send(xml);
-    })
-    .catch(next);
-});
+function sendSitemapXml(builder) {
+  return (req, res, next) => {
+    Promise.resolve(builder(req))
+      .then((xml) => {
+        res.type('application/xml').set('Cache-Control', SITEMAP_XML_CACHE_CONTROL).send(xml);
+      })
+      .catch(next);
+  };
+}
+
+app.get('/sitemap.xml', sendSitemapXml(buildSitemapIndexXml));
+app.get('/sitemap-pages.xml', sendSitemapXml(buildPagesSitemapXml));
+app.get('/sitemap-business.xml', sendSitemapXml(buildBusinessSitemapXml));
+app.get(/^\/sitemap-posts-(\d+)\.xml$/, sendSitemapXml((req) => buildPostsSitemapXml(Number(req.params[0]))));
 
 app.get('/rss.xml', (req, res, next) => {
   buildRssXml()

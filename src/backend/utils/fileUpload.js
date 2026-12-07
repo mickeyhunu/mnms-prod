@@ -159,7 +159,9 @@ async function uploadDataUrlToS3({ dataUrl, folder = 'uploads', fileName = '', a
       Bucket: s3BucketName,
       Key: key,
       Body: bodyBuffer,
-      ContentType: storedMimeType
+      ContentType: storedMimeType,
+      // 키에 UUID가 들어가 같은 주소의 내용이 바뀌지 않으므로 브라우저가 1년간 재요청 없이 캐시해도 안전합니다.
+      CacheControl: 'public, max-age=31536000, immutable'
     }));
   } catch (error) {
     const statusCode = Number(error?.$metadata?.httpStatusCode || 0);

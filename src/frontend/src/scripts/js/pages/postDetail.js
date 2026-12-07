@@ -92,6 +92,9 @@ function updatePostSeo(post, boardName) {
     upsertHeadMeta('meta[property="og:url"]', { property: 'og:url', content: canonicalUrl.toString() });
     upsertHeadMeta('meta[name="twitter:title"]', { name: 'twitter:title', content: pageTitle });
     upsertHeadMeta('meta[name="twitter:description"]', { name: 'twitter:description', content: description || POST_DETAIL_DEFAULT_DESCRIPTION });
+    // server.js의 SEO_NOINDEX_BOARD_SLUGS와 같게 유지하세요. (출석 글은 색인 제외)
+    const isNoindexBoard = String(post?.boardType || '').toUpperCase() === 'ATTENDANCE';
+    upsertHeadMeta('meta[name="robots"]', { name: 'robots', content: isNoindexBoard ? 'noindex, follow' : 'index, follow' });
     upsertCanonical(canonicalUrl.toString());
 }
 
