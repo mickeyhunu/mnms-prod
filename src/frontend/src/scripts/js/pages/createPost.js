@@ -984,6 +984,251 @@ async function prepareImageForUpload(file) {
     return dataUrl;
 }
 
+// ---------------------------------------------------------------------------
+// 게시글 본문 웹 에디터 (광고프로필 상세정보와 동일한 Quill 에디터)
+// ---------------------------------------------------------------------------
+let postContentEditor = null;
+let selectedPostEditorImage = null;
+
+function isPostEditorReady() {
+    return Boolean(postContentEditor);
+}
+
+function getPostEditorPlainText() {
+    if (!postContentEditor) {
+        return String(document.getElementById('content')?.value || '').trim();
+    }
+    return String(postContentEditor.getText() || '').replace(/\s+$/g, '').trim();
+}
+
+function getPostEditorImages() {
+    return postContentEditor ? Array.from(postContentEditor.root.querySelectorAll('img')) : [];
+}
+
+function getPostEditorHtml() {
+    if (!postContentEditor?.root) return '';
+    const hasContent = Boolean(getPostEditorPlainText()) || getPostEditorImages().length > 0;
+    if (!hasContent) return '';
+
+    // 이미지 선택 표시(편집용 클래스)는 저장 본문에 남기지 않습니다.
+    const clone = postContentEditor.root.cloneNode(true);
+    clone.querySelectorAll('.post-editor-image-selected').forEach((image) => {
+        image.classList.remove('post-editor-image-selected');
+        if (!image.getAttribute('class')) image.removeAttribute('class');
+    });
+    return clone.innerHTML.trim();
+}
+
+/**
+ * 저장할 본문(템플릿 제외) 값을 반환합니다. 에디터를 쓰면 리치 마커가 붙은 HTML, 아니면 평문입니다.
+ */
+function getPostBodyValueForSubmit() {
+    if (!postContentEditor) {
+        return String(document.getElementById('content')?.value || '').trim();
+    }
+    const html = getPostEditorHtml();
+    return html ? `${POST_RICH_CONTENT_MARKER}${html}` : '';
+}
+
+function syncContentInputFromEditor() {
+    const contentInput = document.getElementById('content');
+    if (contentInput && postContentEditor) contentInput.value = getPostEditorHtml();
+}
+
+function getPostEditorImageWidthPercent(imageElement) {
+    const rawWidth = String(imageElement?.style?.width || imageElement?.getAttribute('width') || '100%').trim();
+    const percentMatch = rawWidth.match(/^(\d{1,3})(?:\.\d+)?%$/u);
+    const numericWidth = percentMatch ? Number(percentMatch[1]) : Number.parseInt(rawWidth, 10);
+    if (Number.isFinite(numericWidth)) return Math.min(100, Math.max(20, Math.round(numericWidth / 5) * 5));
+    return 100;
+}
+
+function applyPostEditorImageWidth(imageElement, widthPercent) {
+    if (!imageElement) return;
+    const normalizedWidth = Math.min(100, Math.max(20, Number.parseInt(widthPercent, 10) || 100));
+    imageElement.style.width = `${normalizedWidth}%`;
+    imageElement.style.maxWidth = '100%';
+    imageElement.style.height = 'auto';
+    imageElement.style.display = normalizedWidth >= 100 ? 'block' : 'inline-block';
+}
+
+function restorePostEditorImageWidthsFromHtml(sourceHtml) {
+    if (!sourceHtml || !postContentEditor) return;
+    const template = document.createElement('template');
+    template.innerHTML = String(sourceHtml || '');
+    const sourceImages = Array.from(template.content.querySelectorAll('img'));
+    getPostEditorImages().forEach((editorImage, index) => {
+        const sourceImage = sourceImages[index];
+        if (sourceImage) applyPostEditorImageWidth(editorImage, getPostEditorImageWidthPercent(sourceImage));
+    });
+}
+
+function setSelectedPostEditorImage(imageElement) {
+    const resizeControl = document.getElementById('post-editor-image-resize');
+    const sizeInput = document.getElementById('post-editor-image-size');
+    const sizeValue = document.getElementById('post-editor-image-size-value');
+
+    if (selectedPostEditorImage && selectedPostEditorImage !== imageElement) {
+        selectedPostEditorImage.classList.remove('post-editor-image-selected');
+    }
+    selectedPostEditorImage = imageElement || null;
+    resizeControl?.classList.toggle('hidden', !imageElement);
+    if (!imageElement) return;
+
+    imageElement.classList.add('post-editor-image-selected');
+    const widthPercent = getPostEditorImageWidthPercent(imageElement);
+    if (sizeInput) sizeInput.value = String(widthPercent);
+    if (sizeValue) sizeValue.textContent = `${widthPercent}%`;
+}
+
+/**
+ * 에디터 본문을 HTML로 채웁니다. (수정 모드 로드용)
+ */
+function setPostEditorHtml(html) {
+    const normalizedHtml = String(html || '').trim();
+    if (!postContentEditor?.clipboard) {
+        const contentInput = document.getElementById('content');
+        if (contentInput) contentInput.value = normalizedHtml;
+        return;
+    }
+
+    postContentEditor.setContents([], 'silent');
+    if (normalizedHtml) {
+        postContentEditor.clipboard.dangerouslyPasteHTML(normalizedHtml, 'silent');
+        restorePostEditorImageWidthsFromHtml(normalizedHtml);
+    }
+    postContentEditor.setSelection(null, 'silent');
+    syncContentInputFromEditor();
+}
+
+/**
+ * 기존 평문 게시글(+하단 첨부 이미지)을 에디터용 HTML로 변환합니다.
+ */
+function convertLegacyPostToEditorHtml(plainText, imageUrls = []) {
+    const paragraphs = String(plainText || '').split(/\r?\n/).map((line) => (line ? `<p>${sanitizeHTML(line)}</p>` : '<p><br></p>'));
+    const images = imageUrls.map((url) => `<p><img src="${sanitizeHTML(url)}" style="width: 100%; max-width: 100%; height: auto; display: block;"></p>`);
+    return [...paragraphs, ...images].join('');
+}
+
+async function insertImagesIntoPostEditor(files = []) {
+    if (!postContentEditor) return;
+    const imageFiles = Array.from(files || []).filter(Boolean);
+    if (!imageFiles.length) return;
+
+    if (imageFiles.some((file) => !isImageFile(file))) {
+        alert('이미지 파일만 업로드할 수 있습니다.');
+        return;
+    }
+
+    const availableCount = MAX_POST_IMAGE_COUNT - getPostEditorImages().length;
+    if (availableCount <= 0 || imageFiles.length > availableCount) {
+        alert(`이미지는 최대 ${MAX_POST_IMAGE_COUNT}개까지 첨부할 수 있습니다. (추가 가능: ${Math.max(0, availableCount)}개)`);
+        return;
+    }
+
+    const imageButton = document.querySelector('#post-content-toolbar .ql-image');
+    if (imageButton) imageButton.disabled = true;
+
+    try {
+        for (const file of imageFiles) {
+            const imageUrl = await prepareImageForUpload(file);
+            const selection = postContentEditor.getSelection(true);
+            const insertIndex = selection ? selection.index : postContentEditor.getLength();
+            postContentEditor.insertEmbed(insertIndex, 'image', imageUrl, 'user');
+            postContentEditor.setSelection(insertIndex + 1, 0, 'silent');
+
+            const insertedImage = getPostEditorImages().find((image) => image.getAttribute('src') === imageUrl && !image.style.width);
+            applyPostEditorImageWidth(insertedImage, 100);
+            setSelectedPostEditorImage(insertedImage || null);
+        }
+        handlePostEditorChanged();
+    } catch (error) {
+        alert(error.message || '이미지 첨부에 실패했습니다.');
+    } finally {
+        if (imageButton) imageButton.disabled = false;
+    }
+}
+
+function handlePostEditorChanged() {
+    syncContentInputFromEditor();
+    updateCharCount('content', 1000);
+    validateForm();
+}
+
+function setupPostContentEditor() {
+    const editorElement = document.getElementById('post-content-editor');
+    const contentInput = document.getElementById('content');
+    const imageInput = document.getElementById('post-editor-image-input');
+    const sizeInput = document.getElementById('post-editor-image-size');
+    const sizeValue = document.getElementById('post-editor-image-size-value');
+
+    if (!editorElement || !contentInput) return;
+
+    if (!window.Quill) {
+        // 에디터 스크립트를 불러오지 못하면 기존 텍스트 입력으로 대체합니다.
+        contentInput.classList.remove('hidden');
+        contentInput.addEventListener('input', () => {
+            updateCharCount('content', 1000);
+            validateForm();
+        });
+        editorElement.closest('.post-editor')?.classList.add('hidden');
+        return;
+    }
+
+    postContentEditor = new window.Quill(editorElement, {
+        theme: 'snow',
+        placeholder: '내용을 입력하세요',
+        modules: {
+            toolbar: {
+                container: '#post-content-toolbar',
+                handlers: {
+                    image() {
+                        imageInput?.click();
+                    }
+                }
+            }
+        }
+    });
+
+    postContentEditor.on('text-change', () => {
+        if (selectedPostEditorImage && !postContentEditor.root.contains(selectedPostEditorImage)) {
+            setSelectedPostEditorImage(null);
+        }
+        handlePostEditorChanged();
+    });
+
+    postContentEditor.root.addEventListener('click', (event) => {
+        setSelectedPostEditorImage(event.target?.closest?.('img') || null);
+    });
+
+    // 붙여넣기/끌어놓기한 이미지 파일도 압축·개수 제한을 거쳐 에디터 안에 삽입합니다.
+    const handleImageTransfer = (event, dataTransfer) => {
+        const files = Array.from(dataTransfer?.files || []).filter((file) => isImageFile(file));
+        if (!files.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        insertImagesIntoPostEditor(files);
+    };
+    postContentEditor.root.addEventListener('paste', (event) => handleImageTransfer(event, event.clipboardData), true);
+    postContentEditor.root.addEventListener('drop', (event) => handleImageTransfer(event, event.dataTransfer), true);
+
+    imageInput?.addEventListener('change', async () => {
+        const files = Array.from(imageInput.files || []);
+        imageInput.value = '';
+        await insertImagesIntoPostEditor(files);
+    });
+
+    sizeInput?.addEventListener('input', () => {
+        if (!selectedPostEditorImage || !postContentEditor.root.contains(selectedPostEditorImage)) {
+            setSelectedPostEditorImage(null);
+            return;
+        }
+        applyPostEditorImageWidth(selectedPostEditorImage, sizeInput.value);
+        if (sizeValue) sizeValue.textContent = `${sizeInput.value}%`;
+        handlePostEditorChanged();
+    });
+}
+
 function getModeFromQuery() {
     const params = new URLSearchParams(window.location.search);
     const mode = params.get('mode');
@@ -998,8 +1243,8 @@ async function initCreatePost() {
     setMinimumPieceDateTime();
     await setupPieceLocationOptions();
     await setupPieceBusinessAdSelector();
+    setupPostContentEditor();
     setupEventListeners();
-    setupImageUpload();
     await setupBoardOptions();
     setupModeUI();
     validateForm();
@@ -1074,7 +1319,6 @@ async function setupBoardOptions() {
 function setupEventListeners() {
     const postForm = document.getElementById('post-form');
     const titleInput = document.getElementById('title');
-    const contentInput = document.getElementById('content');
     const boardTypeSelect = document.getElementById('board-type');
 
     if (postForm) {
@@ -1088,12 +1332,6 @@ function setupEventListeners() {
         });
     }
 
-    if (contentInput) {
-        contentInput.addEventListener('input', function() {
-            updateCharCount('content', 1000);
-            validateForm();
-        });
-    }
 
     if (boardTypeSelect) {
         boardTypeSelect.addEventListener('change', function() {
@@ -1115,72 +1353,6 @@ function setupEventListeners() {
     togglePieceFields();
 }
 
-function setupImageUpload() {
-    const imageInput = document.getElementById('image-files');
-    if (!imageInput) return;
-
-    imageInput.addEventListener('change', function(event) {
-        const files = event.target.files;
-        const maxNewImageCount = MAX_POST_IMAGE_COUNT - existingImageUrls.length;
-        const selectedFiles = Array.from(files);
-
-        if (selectedFiles.some((file) => !isImageFile(file))) {
-            alert('이미지 파일만 업로드할 수 있습니다.');
-            imageInput.value = '';
-            renderImagePreview();
-            return;
-        }
-
-        if (selectedFiles.length > maxNewImageCount) {
-            alert(`현재 기존 이미지를 포함해 최대 ${MAX_POST_IMAGE_COUNT}개까지 업로드할 수 있습니다. (추가 가능: ${Math.max(0, maxNewImageCount)}개)`);
-            imageInput.value = '';
-            renderImagePreview();
-            return;
-        }
-
-        renderImagePreview();
-    });
-}
-
-function renderImagePreview() {
-    const previewContainer = document.getElementById('image-preview');
-    if (!previewContainer) return;
-
-    previewContainer.innerHTML = '';
-
-    existingImageUrls.forEach((imageUrl, index) => {
-        const previewDiv = document.createElement('div');
-        previewDiv.className = 'image-preview-item';
-        previewDiv.style.cssText = 'position: relative; display:inline-block; margin:5px;';
-        previewDiv.innerHTML = `
-            <img src="${sanitizeHTML(imageUrl)}" alt="기존 이미지 ${index + 1}" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid #ddd;">
-            <button type="button" onclick="removeExistingImage(${index})" class="remove-image-btn" aria-label="기존 이미지 삭제" style="position:absolute;top:4px;right:4px;border:none;border-radius:50%;width:24px;height:24px;cursor:pointer;">×</button>
-            <small style="display:block;text-align:center;margin-top:4px;color:#666;">기존 이미지</small>
-        `;
-        previewContainer.appendChild(previewDiv);
-    });
-
-    const files = document.getElementById('image-files')?.files || [];
-
-    Array.from(files).forEach((file, index) => {
-        if (!isImageFile(file)) return;
-
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            const previewDiv = document.createElement('div');
-            previewDiv.className = 'image-preview-item';
-            previewDiv.style.cssText = 'position: relative; display:inline-block; margin:5px;';
-            previewDiv.innerHTML = `
-                <img src="${e.target.result}" alt="미리보기 ${index + 1}" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid #ddd;">
-                <button type="button" onclick="removeImage(${index})" class="remove-image-btn" style="position:absolute;top:4px;right:4px;border:none;border-radius:50%;width:24px;height:24px;cursor:pointer;">×</button>
-                <small style="display:block;text-align:center;margin-top:4px;color:#666;">새 이미지</small>
-            `;
-            previewContainer.appendChild(previewDiv);
-        };
-        reader.readAsDataURL(file);
-    });
-}
-
 function navigateToPostDetail(postOrId, fallbackTitle = '') {
     window.location.href = createPostDetailPath(postOrId, fallbackTitle);
 }
@@ -1189,63 +1361,33 @@ function handlePostSubmitSuccess(post) {
     navigateToPostDetail(post || editingPostId, document.getElementById('title')?.value.trim() || '');
 }
 
-function removeImage(index) {
-    const imageInput = document.getElementById('image-files');
-    if (!imageInput || !imageInput.files) return;
-
-    const dt = new DataTransfer();
-    Array.from(imageInput.files).forEach((file, i) => {
-        if (i !== index) dt.items.add(file);
-    });
-
-    imageInput.files = dt.files;
-    renderImagePreview();
-}
-
-function removeExistingImage(index) {
-    existingImageUrls = existingImageUrls.filter((_, i) => i !== index);
-    renderImagePreview();
-}
-
 function updateCharCount(fieldId, maxLength) {
     const field = document.getElementById(fieldId);
     const counter = document.getElementById(`${fieldId}-count`);
 
     if (!field || !counter) return;
 
-    const currentLength = field.value.length;
+    const currentLength = fieldId === 'content' ? getPostEditorPlainText().length : field.value.length;
     counter.textContent = `${currentLength}/${maxLength}`;
     counter.style.color = currentLength > maxLength ? '#dc3545' : '#6c757d';
 }
 
 function validateForm() {
     const title = document.getElementById('title');
-    const content = document.getElementById('content');
     const submitBtn = document.getElementById('submit-btn');
-    if (!title || !content || !submitBtn) return;
+    if (!title || !submitBtn) return;
 
+    const plainContent = getPostEditorPlainText();
     const hasSelectedBoard = isBusinessUser || Boolean(getSelectedBoardType());
     const isValid = hasSelectedBoard &&
         title.value.trim().length > 0 &&
-        content.value.trim().length >= 6 &&
+        plainContent.length >= 6 &&
         title.value.length <= 255 &&
-        buildPieceTemplateContent(content.value.trim()).length <= 1000 &&
+        buildPieceTemplateContent(plainContent).length <= 1000 &&
+        getPostEditorImages().length <= MAX_POST_IMAGE_COUNT &&
         areRequiredPieceFieldsFilled();
 
     submitBtn.disabled = !isValid || isSubmitting;
-}
-
-function readSelectedImagesAsDataUrls() {
-    const imageInput = document.getElementById('image-files');
-    if (!imageInput || !imageInput.files || imageInput.files.length === 0) {
-        return Promise.resolve([]);
-    }
-
-    const imageFiles = Array.from(imageInput.files)
-        .filter(isImageFile)
-        .slice(0, MAX_POST_IMAGE_COUNT - existingImageUrls.length);
-
-    return Promise.all(imageFiles.map(prepareImageForUpload));
 }
 
 async function loadPostForEdit() {
@@ -1254,7 +1396,6 @@ async function loadPostForEdit() {
         const post = response.post || response;
 
         const titleInput = document.getElementById('title');
-        const contentInput = document.getElementById('content');
 
         if (titleInput) titleInput.value = post.title || '';
 
@@ -1269,7 +1410,7 @@ async function loadPostForEdit() {
             applyPieceFieldDefaults({ includeDateTime: false, replacePastDateTime: false });
         }
 
-        if (contentInput) contentInput.value = hydratePieceFieldsFromContent(post.content || '');
+        const editingBody = hydratePieceFieldsFromContent(post.content || '');
 
         if (editingBoardType === 'PIECE') {
             const hasExistingPieceDateTime = Boolean(document.getElementById('piece-datetime')?.value);
@@ -1286,7 +1427,22 @@ async function loadPostForEdit() {
             .map((url) => String(url || '').trim())
             .filter((url) => url.length > 0)
             .slice(0, MAX_POST_IMAGE_COUNT);
-        renderImagePreview();
+
+        if (isRichPostContent(editingBody)) {
+            setPostEditorHtml(stripRichPostContentMarker(editingBody));
+            // 에디터 도입 전 첨부 이미지 중 본문에 없는 것은 본문 끝에 이어 붙여 함께 관리합니다.
+            const inlineImageSources = new Set(getPostEditorImages().map((image) => image.getAttribute('src')));
+            const missingImageUrls = existingImageUrls.filter((url) => !inlineImageSources.has(url));
+            if (missingImageUrls.length && isPostEditorReady()) {
+                setPostEditorHtml(`${stripRichPostContentMarker(editingBody)}${convertLegacyPostToEditorHtml('', missingImageUrls)}`);
+            }
+        } else if (isPostEditorReady()) {
+            // 기존 평문 게시글은 본문 텍스트와 하단 첨부 이미지를 에디터 안으로 옮겨 수정합니다.
+            setPostEditorHtml(convertLegacyPostToEditorHtml(editingBody, existingImageUrls));
+        } else {
+            const contentInput = document.getElementById('content');
+            if (contentInput) contentInput.value = editingBody;
+        }
 
         updateCharCount('title', 255);
         updateCharCount('content', 1000);
@@ -1305,8 +1461,10 @@ async function handleSubmit(event) {
     if (isSubmitting) return;
 
     const titleValue = document.getElementById('title')?.value.trim() || '';
-    const rawContentValue = document.getElementById('content')?.value.trim() || '';
-    const contentValue = buildPieceTemplateContent(rawContentValue);
+    const plainContentValue = getPostEditorPlainText();
+    const bodyValue = getPostBodyValueForSubmit();
+    const contentValue = buildPieceTemplateContent(bodyValue);
+    const plainContentLength = buildPieceTemplateContent(plainContentValue).length;
     const submitBtn = document.getElementById('submit-btn');
     const boardTypeSelect = document.getElementById('board-type');
     const boardType = isBusinessUser
@@ -1326,17 +1484,17 @@ async function handleSubmit(event) {
         return;
     }
 
-    if (!titleValue || !rawContentValue) {
+    if (!titleValue || !plainContentValue) {
         alert('제목과 내용을 모두 입력해주세요.');
         return;
     }
 
-    if (rawContentValue.length < 6) {
+    if (plainContentValue.length < 6) {
         alert('내용은 최소 6자 이상 입력해주세요.');
         return;
     }
 
-    if (contentValue.length > 1000) {
+    if (plainContentLength > 1000) {
         alert('조각게시판 작성 양식을 포함해 내용은 1000자 이하로 입력해주세요.');
         return;
     }
@@ -1356,7 +1514,12 @@ async function handleSubmit(event) {
         return;
     }
 
-    if (!validateNoBlockedExpression(contentValue, '게시글 내용')) {
+    if (getPostEditorImages().length > MAX_POST_IMAGE_COUNT) {
+        alert(`이미지는 최대 ${MAX_POST_IMAGE_COUNT}개까지 첨부할 수 있습니다.`);
+        return;
+    }
+
+    if (!validateNoBlockedExpression(buildPieceTemplateContent(plainContentValue), '게시글 내용')) {
         return;
     }
 
@@ -1367,7 +1530,8 @@ async function handleSubmit(event) {
     }
 
     try {
-        const imageUrls = await readSelectedImagesAsDataUrls();
+        // 웹 에디터 사용 시 이미지는 본문 HTML 안에 들어 있고, 서버가 S3 업로드 후 imageUrls를 본문 기준으로 다시 계산합니다.
+        const imageUrls = isPostEditorReady() ? [] : existingImageUrls;
         const payload = {
             title: titleValue,
             content: contentValue,
@@ -1376,7 +1540,7 @@ async function handleSubmit(event) {
             isNotice,
             noticeType: isNotice ? 'IMPORTANT' : null,
             noticeTargetBoards,
-            imageUrls: [...existingImageUrls, ...imageUrls].slice(0, MAX_POST_IMAGE_COUNT)
+            imageUrls: imageUrls.slice(0, MAX_POST_IMAGE_COUNT)
         };
 
         const response = isEditMode

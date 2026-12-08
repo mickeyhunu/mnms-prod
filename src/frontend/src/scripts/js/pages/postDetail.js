@@ -76,7 +76,8 @@ function upsertCanonical(href) {
 
 function updatePostSeo(post, boardName) {
     const safeTitle = String(post?.title || '').trim();
-    const safeContent = String(post?.content || '')
+    const safeContent = getPostContentPlainText(post?.content || '')
+        .replace(/<!--[\s\S]*?-->/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 140);
@@ -1109,6 +1110,7 @@ function renderPostDetail(post) {
         contentElement.innerHTML = boardType === 'PIECE' ? renderPiecePostContent(post.content || '') : renderPostContent(post.content || '');
         contentElement.classList.toggle('admin-restricted-content', isHiddenPost);
         if (boardType === 'PIECE') hydratePieceSelectedAdCards();
+        bindRichContentImageViewer(contentElement);
     }
     const boardNameEl = document.getElementById('post-board-name');
     if (boardNameEl) boardNameEl.textContent = boardNameMap[boardType] || '게시판';
@@ -1196,8 +1198,13 @@ function renderPostDetail(post) {
 
     renderAdjacentPosts(post.previousPost, post.nextPost);
 
-    if (post.imageUrls && post.imageUrls.length > 0 && !isHiddenPost) {
-        renderPostImages(post.imageUrls);
+    // 리치 본문에 이미 삽입된 이미지는 하단 첨부 이미지 영역에 중복 표시하지 않습니다.
+    const inlineImageSources = new Set(extractRichTextImageSources(post.content || ''));
+    const attachedImageUrls = Array.isArray(post.imageUrls)
+        ? post.imageUrls.filter((url) => !inlineImageSources.has(String(url || '').trim()))
+        : [];
+    if (attachedImageUrls.length > 0 && !isHiddenPost) {
+        renderPostImages(attachedImageUrls);
     } else {
         renderPostImages([]);
     }
@@ -1248,7 +1255,7 @@ function setupShareSheet() {
 }
 
 function getPostShareContentPreview(post = currentPostDetail) {
-    const firstContentLine = String(post?.content || '')
+    const firstContentLine = getPostContentPlainText(post?.content || '')
         .replace(/<[^>]*>/g, ' ')
         .split(/\r?\n/)
         .map((line) => line.replace(/\s+/g, ' ').trim())
@@ -1493,6 +1500,23 @@ function renderPostImages(imageUrls) {
         });
     });
     imagesContainer.classList.remove('hidden');
+}
+
+function bindRichContentImageViewer(contentElement) {
+    const inlineImages = Array.from(contentElement?.querySelectorAll('.post-rich-content img') || []);
+    if (!inlineImages.length) return;
+
+    const imageUrls = inlineImages.map((image) => image.getAttribute('src') || '');
+    inlineImages.forEach((image, index) => {
+        image.classList.add('post-rich-content-image');
+        image.addEventListener('click', () => {
+            if (typeof showImageModal === 'function') {
+                showImageModal(imageUrls, index);
+                return;
+            }
+            window.open(imageUrls[index], '_blank', 'noopener');
+        });
+    });
 }
 
 async function loadComments() {
@@ -2131,7 +2155,8 @@ function showNotification(message, type = 'info') {
 
 
 function renderPostContent(content) {
-    return renderLinkedText(content || '');
+    // 웹 에디터로 작성한 리치 본문은 정제된 HTML로, 기존 평문 본문은 링크 변환 텍스트로 표시합니다.
+    return renderPostBodyHtml(content || '');
 }
 
 function sanitizeHTML(str) {

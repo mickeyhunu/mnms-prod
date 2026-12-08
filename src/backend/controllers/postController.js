@@ -6,6 +6,7 @@ const communityEditLogModel = require('../models/communityEditLogModel');
 const { awardPointByAction, revokePointByAction } = require('../models/pointModel');
 const {
   deleteS3ObjectsByUrls,
+  extractS3KeyFromUrl,
   normalizeExistingFileUrls,
   parseDataUrl,
   uploadDataUrlToS3
@@ -368,6 +369,117 @@ async function resolveImageUrls(payload) {
   }
 
   return [...existingUrls, ...uploadedUrls].slice(0, 5);
+}
+
+// 웹 에디터로 작성한 게시글 본문은 이 마커로 시작하는 HTML입니다. (프론트 helpers.js의 POST_RICH_CONTENT_MARKER와 동일하게 유지)
+const POST_RICH_CONTENT_MARKER = '<!-- MNMS_RICH_CONTENT -->';
+const MAX_POST_IMAGE_COUNT = 5;
+const POST_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif'];
+const POST_IMAGE_EXTENSION_BY_MIME_TYPE = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif'
+};
+// posts.content 컬럼은 TEXT(65,535 bytes)입니다. 이미지가 S3 주소로 치환된 뒤의 크기로 검사합니다.
+const MAX_POST_CONTENT_BYTES = 60000;
+
+function createHttpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function isRichPostContent(content) {
+  return String(content || '').includes(POST_RICH_CONTENT_MARKER);
+}
+
+function readHtmlAttribute(tag, attributeName) {
+  const pattern = new RegExp(`\\s${attributeName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const matched = String(tag || '').match(pattern);
+  if (!matched) return '';
+  return String(matched[1] ?? matched[2] ?? matched[3] ?? '').trim();
+}
+
+/**
+ * 리치 본문의 <img>를 정리합니다.
+ * - data URL 이미지는 S3에 업로드하고 주소를 치환합니다.
+ * - 이미 업로드된(관리 중인 S3) 이미지는 유지합니다.
+ * - 그 밖의 외부 이미지는 핫링크/추적 방지를 위해 제거합니다.
+ * 반환된 imageUrls는 목록 썸네일·SEO·이미지 정리(삭제)용으로 posts.image_urls에 저장합니다.
+ */
+async function resolveRichContentImages(content, uploadedUrls = []) {
+  const rawContent = String(content || '');
+  const imageTags = rawContent.match(/<img\b[^>]*>/gi) || [];
+  const keptImageCount = imageTags.filter((tag) => {
+    const src = readHtmlAttribute(tag, 'src');
+    return parseDataUrl(src)?.mimeType?.startsWith('image/') || Boolean(extractS3KeyFromUrl(src));
+  }).length;
+  if (keptImageCount > MAX_POST_IMAGE_COUNT) {
+    throw createHttpError(400, `이미지는 최대 ${MAX_POST_IMAGE_COUNT}개까지 첨부할 수 있습니다.`);
+  }
+
+  const imageUrls = [];
+  let resolvedContent = '';
+  let lastIndex = 0;
+  const imageTagPattern = /<img\b[^>]*>/gi;
+  let matched;
+
+  while ((matched = imageTagPattern.exec(rawContent)) !== null) {
+    const tag = matched[0];
+    resolvedContent += rawContent.slice(lastIndex, matched.index);
+    lastIndex = matched.index + tag.length;
+
+    const src = readHtmlAttribute(tag, 'src');
+    const parsedDataUrl = parseDataUrl(src);
+    let nextSrc = '';
+
+    if (parsedDataUrl?.mimeType?.startsWith('image/')) {
+      const extension = POST_IMAGE_EXTENSION_BY_MIME_TYPE[parsedDataUrl.mimeType] || 'jpg';
+      try {
+        const uploadResult = await uploadDataUrlToS3({
+          dataUrl: src,
+          fileName: `post-image-${imageUrls.length + 1}.${extension}`,
+          folder: 'posts',
+          allowedMimeTypes: POST_IMAGE_MIME_TYPES,
+          maxBytes: 8 * 1024 * 1024
+        });
+        nextSrc = uploadResult.url;
+        uploadedUrls.push(uploadResult.url);
+      } catch (error) {
+        throw createHttpError(400, `이미지 업로드에 실패했습니다. ${error.message || ''}`.trim());
+      }
+    } else if (extractS3KeyFromUrl(src)) {
+      nextSrc = src;
+    }
+
+    if (!nextSrc) continue;
+
+    const style = readHtmlAttribute(tag, 'style').replace(/"/g, '');
+    imageUrls.push(nextSrc);
+    resolvedContent += `<img src="${nextSrc.replace(/"/g, '%22')}"${style ? ` style="${style}"` : ''}>`;
+  }
+  resolvedContent += rawContent.slice(lastIndex);
+
+  if (Buffer.byteLength(resolvedContent, 'utf8') > MAX_POST_CONTENT_BYTES) {
+    throw createHttpError(400, '본문 서식이 너무 많아 저장할 수 없습니다. 내용을 줄여주세요.');
+  }
+
+  return { content: resolvedContent, imageUrls };
+}
+
+/**
+ * 게시글 본문/이미지를 저장 가능한 형태로 정리합니다.
+ * 리치 본문이면 본문 안의 이미지가 곧 첨부 이미지이고, 기존 평문 본문이면 imageUrls 필드를 그대로 처리합니다.
+ */
+async function resolvePostContentAndImages(content, payload, uploadedUrls = []) {
+  if (isRichPostContent(content)) {
+    return resolveRichContentImages(content, uploadedUrls);
+  }
+  const imageUrls = await resolveImageUrls(payload);
+  return { content, imageUrls };
 }
 
 function extractImageUrlsFromPost(post) {
@@ -1066,18 +1178,26 @@ async function createPost(req, res, next) {
     const noticeTargetBoards = isNotice
       ? parseNoticeTargetBoards(req.body.noticeTargetBoards, boardType)
       : [];
-    const postId = await postModel.createPost({
-      userId: req.user.id,
-      authorSnapshot: buildAuthorSnapshotForPersist(req.user),
-      title,
-      content,
-      boardType,
-      imageUrls: await resolveImageUrls(req.body),
-      isNotice,
-      noticeType,
-      isPinned,
-      noticeTargetBoards
-    });
+    const uploadedRichImageUrls = [];
+    const resolvedPostBody = await resolvePostContentAndImages(content, req.body, uploadedRichImageUrls);
+    let postId;
+    try {
+      postId = await postModel.createPost({
+        userId: req.user.id,
+        authorSnapshot: buildAuthorSnapshotForPersist(req.user),
+        title,
+        content: resolvedPostBody.content,
+        boardType,
+        imageUrls: resolvedPostBody.imageUrls,
+        isNotice,
+        noticeType,
+        isPinned,
+        noticeTargetBoards
+      });
+    } catch (error) {
+      await deleteS3ObjectsByUrls(uploadedRichImageUrls);
+      throw error;
+    }
     const post = await postModel.findPostById(postId);
     const createPostPointResult = await awardPointByAction(req.user.id, 'CREATE_POST');
     let reviewBonusAwarded = false;
@@ -1140,16 +1260,19 @@ async function updatePost(req, res, next) {
 
     const previousImageUrls = extractImageUrlsFromPost(post);
 
-    const nextImageUrls = await resolveImageUrls(req.body);
     const nextTitle = req.body.title ?? post.title;
-    const nextContent = req.body.content ?? post.content;
+    const requestedContent = req.body.content ?? post.content;
     if (requestedBoardType === BOARD_TYPES.PIECE) {
       if (!canUsePieceBoard(req.user)) {
         return res.status(403).json({ message: getPieceBoardRestrictionMessage('게시글 수정') });
       }
-      const pieceValidationError = validatePiecePostContent(nextContent);
+      const pieceValidationError = validatePiecePostContent(requestedContent);
       if (pieceValidationError) return res.status(400).json({ message: pieceValidationError });
     }
+    const uploadedRichImageUrls = [];
+    const resolvedPostBody = await resolvePostContentAndImages(requestedContent, req.body, uploadedRichImageUrls);
+    const nextContent = resolvedPostBody.content;
+    const nextImageUrls = resolvedPostBody.imageUrls;
     const hasPostBodyChanged = String(nextTitle) !== String(post.title)
       || String(nextContent) !== String(post.content);
 
@@ -1165,24 +1288,29 @@ async function updatePost(req, res, next) {
       });
     }
 
-    await postModel.updatePost(postId, {
-      title: nextTitle,
-      content: nextContent,
-      imageUrls: nextImageUrls,
-      boardType: requestedBoardType,
-      isNotice: req.user.role === 'ADMIN' ? Boolean(req.body.isNotice) : Boolean(post.is_notice),
-      noticeType: req.user.role === 'ADMIN'
-        ? (Boolean(req.body.isNotice) ? (parseNoticeType(req.body.noticeType) || 'NOTICE') : null)
-        : post.notice_type,
-      isPinned: req.user.role === 'ADMIN'
-        ? (Boolean(req.body.isNotice) && Boolean(req.body.isPinned))
-        : Boolean(post.is_pinned),
-      noticeTargetBoards: req.user.role === 'ADMIN'
-        ? (Boolean(req.body.isNotice)
-          ? parseNoticeTargetBoards(req.body.noticeTargetBoards, requestedBoardType)
-          : [])
-        : parseNoticeTargetBoards(post.notice_target_boards || post.noticeTargetBoards, post.board_type || post.boardType)
-    });
+    try {
+      await postModel.updatePost(postId, {
+        title: nextTitle,
+        content: nextContent,
+        imageUrls: nextImageUrls,
+        boardType: requestedBoardType,
+        isNotice: req.user.role === 'ADMIN' ? Boolean(req.body.isNotice) : Boolean(post.is_notice),
+        noticeType: req.user.role === 'ADMIN'
+          ? (Boolean(req.body.isNotice) ? (parseNoticeType(req.body.noticeType) || 'NOTICE') : null)
+          : post.notice_type,
+        isPinned: req.user.role === 'ADMIN'
+          ? (Boolean(req.body.isNotice) && Boolean(req.body.isPinned))
+          : Boolean(post.is_pinned),
+        noticeTargetBoards: req.user.role === 'ADMIN'
+          ? (Boolean(req.body.isNotice)
+            ? parseNoticeTargetBoards(req.body.noticeTargetBoards, requestedBoardType)
+            : [])
+          : parseNoticeTargetBoards(post.notice_target_boards || post.noticeTargetBoards, post.board_type || post.boardType)
+      });
+    } catch (error) {
+      await deleteS3ObjectsByUrls(uploadedRichImageUrls);
+      throw error;
+    }
 
     const removedImageUrls = previousImageUrls.filter((url) => !nextImageUrls.includes(url));
     await deleteS3ObjectsByUrls(removedImageUrls);

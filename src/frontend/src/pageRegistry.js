@@ -1436,19 +1436,45 @@ const pageRegistry = {
                     
 
                     <div class="form-group">
-                        <label for="content" class="form-label">내용</label>
-                        <textarea id="content" name="content" class="form-control" placeholder="내용을 입력하세요" rows="15" required></textarea>
+                        <label for="post-content-editor" class="form-label">내용</label>
+                        <div class="post-editor post-editor--quill" aria-label="게시글 내용 웹 에디터">
+                            <div id="post-content-toolbar" class="post-editor-toolbar" aria-label="텍스트 편집 도구">
+                                <span class="ql-formats">
+                                    <select class="ql-size" aria-label="글씨 크기">
+                                        <option value="small">작게</option>
+                                        <option selected>기본</option>
+                                        <option value="large">크게</option>
+                                        <option value="huge">아주 크게</option>
+                                    </select>
+                                </span>
+                                <span class="ql-formats">
+                                    <button type="button" class="ql-bold" aria-label="굵게"></button>
+                                    <button type="button" class="ql-italic" aria-label="기울임"></button>
+                                    <button type="button" class="ql-underline" aria-label="밑줄"></button>
+                                    <button type="button" class="ql-strike" aria-label="취소선"></button>
+                                </span>
+                                <span class="ql-formats">
+                                    <select class="ql-color" aria-label="글자색"></select>
+                                    <select class="ql-background" aria-label="배경색"></select>
+                                </span>
+                                <span class="ql-formats">
+                                    <select class="ql-align" aria-label="문단 정렬"></select>
+                                </span>
+                                <span class="ql-formats">
+                                    <button type="button" class="ql-image" aria-label="이미지 첨부"></button>
+                                </span>
+                            </div>
+                            <input id="post-editor-image-input" class="hidden" accept="image/*,.heic,.heif" type="file">
+                            <div id="post-content-editor" class="post-editor-content"></div>
+                            <div id="post-editor-image-resize" class="post-editor-image-resize hidden" aria-live="polite">
+                                <label for="post-editor-image-size">이미지 크기</label>
+                                <input id="post-editor-image-size" type="range" min="20" max="100" step="5" value="100" aria-label="본문 이미지 크기 조정">
+                                <output id="post-editor-image-size-value" for="post-editor-image-size">100%</output>
+                            </div>
+                        </div>
+                        <textarea id="content" name="content" class="form-control hidden" placeholder="내용을 입력하세요" rows="15"></textarea>
                         <div class="error-message hidden" id="content-error"></div>
-                        <small class="text-muted">내용은 6자 이상 1000자 이하로 입력해주세요</small>
-                    </div>
-
-
-
-                    <div class="form-group">
-                        <label for="image-files" class="form-label">이미지 첨부</label>
-                        <input type="file" id="image-files" name="files" class="form-control" multiple accept="image/*,.heic,.heif">
-                        <small class="text-muted">최대 5개의 이미지를 업로드할 수 있습니다 (JPG, PNG, GIF, WEBP, HEIC, 각 8MB 이하)</small>
-                        <div id="image-preview" class="image-preview mt-2"></div>
+                        <small class="text-muted">내용은 6자 이상 1000자 이하로 입력해주세요. 이미지는 에디터의 이미지 버튼으로 최대 5개까지 첨부할 수 있습니다 (JPG, PNG, GIF, WEBP, HEIC, 각 8MB 이하)</small>
                     </div>
 
                     <div class="form-actions form-actions-inline" style="display: flex; style="justify-content: flex-end; gap: 8px;">
@@ -1467,8 +1493,8 @@ const pageRegistry = {
     <script src="scripts/js/components/businessDirectoryItem.js"></script>
     <script src="scripts/js/pages/createPost.js"></script>
     <script src="scripts/js/components/footerNav.js"></script>`,
-    styles: ["styles/common.css", "styles/layout.css", "styles/components.css", "styles/section-header.css"],
-    scripts: ["scripts/js/utils/constants.js", "scripts/js/libs/koProfanityFilter.js", "scripts/js/utils/helpers.js", "scripts/js/utils/auth.js", "scripts/js/api/apiClient.js", "scripts/js/components/businessDirectoryItem.js", "scripts/js/pages/createPost.js", "scripts/js/components/footerNav.js"]
+    styles: ["styles/common.css", "styles/layout.css", "styles/components.css", "styles/section-header.css", "https://cdn.jsdelivr.net/npm/quill@1.3.7/dist/quill.snow.css"],
+    scripts: ["scripts/js/utils/constants.js", "scripts/js/libs/koProfanityFilter.js", "scripts/js/utils/helpers.js", "scripts/js/utils/auth.js", "scripts/js/api/apiClient.js", "scripts/js/components/businessDirectoryItem.js", "https://cdn.jsdelivr.net/npm/quill@1.3.7/dist/quill.min.js", "scripts/js/pages/createPost.js", "scripts/js/components/footerNav.js"]
   },
   'support-create': {
     template: `<header class="header">

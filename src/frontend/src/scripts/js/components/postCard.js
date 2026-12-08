@@ -11,7 +11,7 @@ function renderPostList(posts, container) {
     const visiblePosts = includeAds
         ? posts
         : posts.filter((post) => {
-            const normalized = `${post.title || ''} ${post.content || ''}`.toLowerCase();
+            const normalized = `${post.title || ''} ${getPostContentPlainText(post.content)}`.toLowerCase();
             return !normalized.includes('광고');
         });
 
@@ -133,7 +133,7 @@ function createPostCard(post) {
                 </div>
             </div>
             <div class="post-content">
-                ${renderLinkedText(truncateText(post.content, 150))}
+                ${renderLinkedText(truncateText(getPostContentPlainText(post.content), 150))}
             </div>
             ${post.imageUrls && post.imageUrls.length > 0 ? createImagePreview(post.imageUrls) : ''}
             <div class="post-actions">

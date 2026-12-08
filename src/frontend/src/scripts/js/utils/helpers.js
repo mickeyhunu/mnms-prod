@@ -38,6 +38,10 @@ function getCommunityPostPreviewText(post = {}, maxLength = 140) {
       }
    }
 
+   if (isRichPostContent(previewContent)) {
+      previewContent = convertRichTextToPlainText(previewContent);
+   }
+
    const firstLine = previewContent
       .replace(/<[^>]*>/g, ' ')
       .split(/\r?\n/)
@@ -358,6 +362,182 @@ function renderLinkedText(value) {
 
    rendered += renderMemberProfileMentions(rawText.slice(lastIndex));
    return rendered.replace(/\n/g, '<br>');
+}
+
+// ---------------------------------------------------------------------------
+// 게시글 리치 본문(웹 에디터) 공통 처리
+// 웹 에디터로 작성한 게시글 본문은 POST_RICH_CONTENT_MARKER로 시작하는 HTML로 저장됩니다.
+// 마커가 없는 기존 게시글은 평문으로 취급해 renderLinkedText로 그대로 표시합니다.
+// ---------------------------------------------------------------------------
+const POST_RICH_CONTENT_MARKER = '<!-- MNMS_RICH_CONTENT -->';
+const RICH_TEXT_ALLOWED_TAGS = new Set(['P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'SPAN', 'A', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'IMG']);
+const RICH_TEXT_ALLOWED_CLASSES = new Set(['ql-align-center', 'ql-align-right', 'ql-align-justify', 'ql-size-small', 'ql-size-large', 'ql-size-huge']);
+const RICH_TEXT_ALLOWED_STYLE_PROPERTIES = new Set(['color', 'background-color', 'text-align', 'width', 'max-width', 'height', 'display']);
+
+function isRichPostContent(content) {
+   return String(content || '').includes(POST_RICH_CONTENT_MARKER);
+}
+
+function stripRichPostContentMarker(content) {
+   return String(content || '').split(POST_RICH_CONTENT_MARKER).join('').trim();
+}
+
+function normalizeRichTextStyleValue(property, value) {
+   const normalizedValue = String(value || '').trim();
+   if (!normalizedValue || /url\s*\(|expression\s*\(|javascript:/i.test(normalizedValue)) return '';
+
+   if (['width', 'max-width'].includes(property)) {
+      const percentMatch = normalizedValue.match(/^(\d{1,3})(?:\.\d+)?%$/u);
+      if (!percentMatch) return '';
+      const width = Number(percentMatch[1]);
+      return Number.isFinite(width) && width >= 20 && width <= 100 ? `${width}%` : '';
+   }
+   if (property === 'height') return normalizedValue.toLowerCase() === 'auto' ? 'auto' : '';
+   if (property === 'display') return ['block', 'inline-block'].includes(normalizedValue.toLowerCase()) ? normalizedValue.toLowerCase() : '';
+   if (property === 'text-align') {
+      return ['left', 'center', 'right', 'justify'].includes(normalizedValue.toLowerCase()) ? normalizedValue.toLowerCase() : '';
+   }
+
+   const isSafeColorValue = /^#[0-9a-f]{3,8}$/i.test(normalizedValue)
+      || /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i.test(normalizedValue)
+      || /^[a-z]+$/i.test(normalizedValue);
+   return isSafeColorValue ? normalizedValue : '';
+}
+
+function normalizeRichTextLinkUrl(value) {
+   const rawValue = String(value || '').trim();
+   if (!rawValue) return '';
+   try {
+      const url = new URL(/^www\./i.test(rawValue) ? `https://${rawValue}` : rawValue, window.location.origin);
+      return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+   } catch (_error) {
+      return '';
+   }
+}
+
+function isSafeRichTextImageSource(src, { allowDataUrl = false } = {}) {
+   const normalizedSrc = String(src || '').trim();
+   if (/^https:\/\//i.test(normalizedSrc)) return true;
+   if (normalizedSrc.startsWith('/') && !normalizedSrc.startsWith('//')) return true;
+   return allowDataUrl && /^data:image\/(?:jpeg|png|gif|webp|heic|heif);base64,/i.test(normalizedSrc);
+}
+
+/**
+ * 허용 목록 기반으로 웹 에디터 HTML을 정제합니다. (script/이벤트 속성/위험한 URL 제거)
+ */
+function sanitizeRichTextHtml(rawHtml, { imageAlt = '게시글 이미지', allowDataUrlImages = false } = {}) {
+   const rawValue = String(rawHtml || '').trim();
+   if (!rawValue) return '';
+
+   const template = document.createElement('template');
+   template.innerHTML = rawValue;
+
+   const applySafeAttributes = (sourceNode, targetElement) => {
+      const safeClasses = String(sourceNode.getAttribute('class') || '')
+         .split(/\s+/)
+         .filter((className) => RICH_TEXT_ALLOWED_CLASSES.has(className));
+      if (safeClasses.length) targetElement.setAttribute('class', safeClasses.join(' '));
+
+      const safeStyles = String(sourceNode.getAttribute('style') || '').split(';').reduce((styles, declaration) => {
+         const separatorIndex = declaration.indexOf(':');
+         if (separatorIndex === -1) return styles;
+         const property = declaration.slice(0, separatorIndex).trim().toLowerCase();
+         if (!RICH_TEXT_ALLOWED_STYLE_PROPERTIES.has(property)) return styles;
+         const value = normalizeRichTextStyleValue(property, declaration.slice(separatorIndex + 1));
+         if (value) styles.push(`${property}: ${value}`);
+         return styles;
+      }, []);
+      if (safeStyles.length) targetElement.setAttribute('style', safeStyles.join('; '));
+   };
+
+   const sanitizeNode = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent || '');
+      if (node.nodeType !== Node.ELEMENT_NODE) return document.createDocumentFragment();
+
+      const tagName = node.tagName.toUpperCase();
+      if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'NOSCRIPT'].includes(tagName)) {
+         return document.createDocumentFragment();
+      }
+      if (!RICH_TEXT_ALLOWED_TAGS.has(tagName)) {
+         const fragment = document.createDocumentFragment();
+         node.childNodes.forEach((child) => fragment.appendChild(sanitizeNode(child)));
+         return fragment;
+      }
+
+      const element = document.createElement(tagName.toLowerCase());
+      applySafeAttributes(node, element);
+
+      if (tagName === 'A') {
+         const href = normalizeRichTextLinkUrl(node.getAttribute('href'));
+         if (href) {
+            element.setAttribute('href', href);
+            element.setAttribute('target', '_blank');
+            element.setAttribute('rel', 'noopener noreferrer nofollow');
+         }
+      }
+
+      if (tagName === 'IMG') {
+         const src = String(node.getAttribute('src') || '').trim();
+         if (!isSafeRichTextImageSource(src, { allowDataUrl: allowDataUrlImages })) return document.createDocumentFragment();
+         element.setAttribute('src', src);
+         element.setAttribute('alt', imageAlt);
+         element.setAttribute('loading', 'lazy');
+         return element;
+      }
+
+      node.childNodes.forEach((child) => element.appendChild(sanitizeNode(child)));
+      return element;
+   };
+
+   const container = document.createElement('div');
+   template.content.childNodes.forEach((child) => container.appendChild(sanitizeNode(child)));
+   return container.innerHTML.trim();
+}
+
+/**
+ * HTML 본문을 미리보기/검색/길이 계산용 평문으로 바꿉니다. 문단·줄바꿈은 개행으로 유지합니다.
+ */
+function convertRichTextToPlainText(html) {
+   const withLineBreaks = stripRichPostContentMarker(html)
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|h[1-6]|li|blockquote)>/gi, '\n')
+      .replace(/<[^>]*>/g, '')
+      .replace(/<[^>]*$/, '');
+   const textarea = document.createElement('textarea');
+   textarea.innerHTML = withLineBreaks;
+   return textarea.value.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * 게시글 본문을 목록/공유용 평문으로 변환합니다. 기존 평문 게시글은 그대로 반환합니다.
+ */
+function getPostContentPlainText(content) {
+   const rawContent = String(content || '');
+   return isRichPostContent(rawContent) ? convertRichTextToPlainText(rawContent) : rawContent;
+}
+
+/**
+ * 게시글 상세 본문 렌더링. 리치 본문은 정제한 HTML, 기존 평문은 링크/멘션 변환 텍스트로 표시합니다.
+ */
+function renderPostBodyHtml(content) {
+   const rawContent = String(content || '');
+   if (!isRichPostContent(rawContent)) return renderLinkedText(rawContent);
+   const sanitized = sanitizeRichTextHtml(stripRichPostContentMarker(rawContent));
+   return sanitized ? `<div class="post-rich-content">${sanitized}</div>` : '';
+}
+
+/**
+ * 리치 본문에 포함된 이미지 주소 목록을 반환합니다.
+ */
+function extractRichTextImageSources(content) {
+   if (!isRichPostContent(content)) return [];
+   const template = document.createElement('template');
+   template.innerHTML = stripRichPostContentMarker(content);
+   return Array.from(template.content.querySelectorAll('img'))
+      .map((image) => String(image.getAttribute('src') || '').trim())
+      .filter(Boolean);
 }
 
 function findBlockedExpression(text) {

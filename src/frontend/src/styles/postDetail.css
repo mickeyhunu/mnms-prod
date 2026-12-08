@@ -238,6 +238,37 @@
     -webkit-user-select: text;
 }
 
+/* 웹 에디터로 작성한 게시글 본문 */
+.post-rich-content p,
+.post-rich-content h1,
+.post-rich-content h2,
+.post-rich-content h3,
+.post-rich-content ul,
+.post-rich-content ol,
+.post-rich-content blockquote {
+    margin: 0;
+}
+
+.post-rich-content img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    cursor: zoom-in;
+}
+
+.post-rich-content a {
+    color: #1d4ed8;
+    text-decoration: underline;
+    word-break: break-all;
+}
+
+.post-rich-content .ql-align-center { text-align: center; }
+.post-rich-content .ql-align-right { text-align: right; }
+.post-rich-content .ql-align-justify { text-align: justify; }
+.post-rich-content .ql-size-small { font-size: 0.75em; }
+.post-rich-content .ql-size-large { font-size: 1.5em; }
+.post-rich-content .ql-size-huge { font-size: 2.5em; }
+
 .post-content-link {
     color: #1d4ed8;
     text-decoration: underline;

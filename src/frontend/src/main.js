@@ -5,7 +5,8 @@ import { createApp } from 'vue';
 import router from './router/index.js';
 import App from './App.js';
 
-const INTERACTION_ALLOWED_SELECTOR = 'input, textarea, select, [contenteditable], [role="textbox"], .ad-profile-editor--quill, #post-content, #post-content *';
+// 작성 에디터(게시글/광고프로필 등)는 드래그·전체선택·복사·붙여넣기가 가능해야 하므로 전역 차단에서 제외합니다.
+const INTERACTION_ALLOWED_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .ql-container, .ql-editor, .ad-profile-editor--quill, .post-editor--quill, #post-content, #post-content *';
 const ADMIN_INTERACTION_ALLOWED_PATH_PREFIX = '/admin';
 let isDevToolsBlocked = false;
 
@@ -82,12 +83,27 @@ const bindDevToolsDetector = () => {
 
 bindDevToolsDetector();
 
+// selectstart/selectionchange 등은 텍스트 노드를 target으로 넘기는 경우가 많아(특히 contenteditable 에디터)
+// 부모 요소로 정규화하지 않으면 에디터 안에서도 선택이 막힙니다.
+const resolveEventElement = (target) => {
+  if (target instanceof Element) {
+    return target;
+  }
+
+  if (target && target.nodeType === Node.TEXT_NODE) {
+    return target.parentElement;
+  }
+
+  return null;
+};
+
 const isInteractionAllowedTarget = (target) => {
-  if (!(target instanceof Element)) {
+  const element = resolveEventElement(target);
+  if (!element) {
     return false;
   }
 
-  return Boolean(target.closest(INTERACTION_ALLOWED_SELECTOR));
+  return Boolean(element.closest(INTERACTION_ALLOWED_SELECTOR));
 };
 
 const isSelectionInAllowedTarget = () => {
@@ -96,12 +112,14 @@ const isSelectionInAllowedTarget = () => {
   }
 
   const selection = window.getSelection();
-  const selectedNode = selection?.anchorNode || selection?.focusNode;
-  const selectedElement = selectedNode?.nodeType === Node.ELEMENT_NODE
-    ? selectedNode
-    : selectedNode?.parentElement;
+  const anchorNode = selection?.anchorNode;
+  const focusNode = selection?.focusNode;
+  if (!anchorNode && !focusNode) {
+    return false;
+  }
 
-  return isInteractionAllowedTarget(selectedElement);
+  // 선택 범위의 시작과 끝이 모두 허용 영역 안에 있어야 합니다. (에디터 밖 본문까지 끌어서 복사하는 것은 계속 차단)
+  return (!anchorNode || isInteractionAllowedTarget(anchorNode)) && (!focusNode || isInteractionAllowedTarget(focusNode));
 };
 
 const preventDefault = (event) => {
