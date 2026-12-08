@@ -35,6 +35,8 @@ const adProfileState = {
 const DEFAULT_AD_IMAGE_URL = '/src/assets/image/ad-profile-default.webp';
 const PHONE_PATTERN = /^01\d-\d{3,4}-\d{4}$/;
 const MIN_STAMP_EVENT_COUNT = 5;
+// 서버 userController.js의 BUSINESS_AD_DESCRIPTION_IMAGE_LIMIT와 같게 유지하세요.
+const AD_PROFILE_DESCRIPTION_IMAGE_LIMIT = 20;
 const AD_PLAN_LABELS = { BASIC: '베이직', PLUS: '플러스', PREMIUM: '프리미엄', NORMAL: '베이직' };
 const AD_PLAN_DAYS = { BASIC: 3, PLUS: 2, PREMIUM: 1, NORMAL: 3 };
 
@@ -192,7 +194,57 @@ function getQuillPlainText(quill) {
 
 function getQuillHtml(quill) {
     if (!quill?.root) return '';
-    return getQuillPlainText(quill) ? quill.root.innerHTML.trim() : '';
+    if (!getQuillPlainText(quill)) return '';
+
+    // 이미지 선택 표시(편집용 클래스)는 저장 본문에 남기지 않습니다.
+    const clone = quill.root.cloneNode(true);
+    clone.querySelectorAll('.ad-profile-editor-image-selected').forEach((image) => {
+        image.classList.remove('ad-profile-editor-image-selected');
+        if (!image.getAttribute('class')) image.removeAttribute('class');
+    });
+    return clone.innerHTML.trim();
+}
+
+/**
+ * 커서 위치에 이미지를 별도 줄로 삽입합니다.
+ * 같은 문단에 이미지가 이어 붙으면 크기를 줄였을 때 옆 이미지/글자 옆으로 이동해 편집이 어렵습니다.
+ */
+function insertEditorImageOnOwnLine(quill, imageUrl) {
+    const selection = quill.getSelection(true);
+    let index = selection ? selection.index : Math.max(0, quill.getLength() - 1);
+    const [, offsetInLine] = quill.getLine(index);
+    if (offsetInLine > 0) {
+        quill.insertText(index, '\n', 'user');
+        index += 1;
+    }
+    quill.insertEmbed(index, 'image', imageUrl, 'user');
+    quill.insertText(index + 1, '\n', 'user');
+    quill.setSelection(index + 2, 0, 'silent');
+}
+
+/**
+ * 이미지 크기 조절 바를 선택한 이미지 바로 위에 띄웁니다.
+ * 크기를 바꿔도 이미지 윗변은 그대로라 바와 이미지가 계속 붙어 있습니다. (게시글 작성 에디터와 동일)
+ */
+function positionAdProfileEditorImageResize() {
+    const resizeControl = document.getElementById('ad-profile-editor-image-resize');
+    const editorWrapper = resizeControl?.closest('.ad-profile-editor');
+    const image = adProfileState.selectedEditorImage;
+    if (!resizeControl || !editorWrapper || !image || resizeControl.classList.contains('hidden')) return;
+
+    const wrapperRect = editorWrapper.getBoundingClientRect();
+    const imageRect = image.getBoundingClientRect();
+    const gap = 8;
+    const minControlWidth = 280;
+    const controlWidth = Math.min(Math.max(imageRect.width, minControlWidth), wrapperRect.width - gap * 2);
+    const maxLeft = wrapperRect.width - controlWidth - gap;
+    const left = Math.min(Math.max(imageRect.left - wrapperRect.left, gap), Math.max(gap, maxLeft));
+    // 맨 위 이미지라 위쪽 공간이 없으면 툴바 위에 겹쳐서라도 에디터 안에 둡니다.
+    const top = imageRect.top - wrapperRect.top - resizeControl.offsetHeight - gap;
+
+    resizeControl.style.width = `${controlWidth}px`;
+    resizeControl.style.left = `${left}px`;
+    resizeControl.style.top = `${Math.max(gap, top)}px`;
 }
 
 function syncDescriptionInputFromEditor() {
@@ -280,6 +332,7 @@ function bindDescriptionEditor({ syncPreview, saveDraftData: saveDraftDataCallba
         const widthPercent = getEditorImageWidthPercent(imageElement);
         if (imageSizeInput) imageSizeInput.value = String(widthPercent);
         if (imageSizeValue) imageSizeValue.textContent = `${widthPercent}%`;
+        positionAdProfileEditorImageResize();
     };
 
     if (!window.Quill) {
@@ -312,7 +365,14 @@ function bindDescriptionEditor({ syncPreview, saveDraftData: saveDraftDataCallba
     adProfileState.descriptionEditor = quill;
     setDescriptionEditorHtml(descriptionInput.value);
 
-    quill.on('text-change', notifyEditorChanged);
+    quill.on('text-change', () => {
+        if (adProfileState.selectedEditorImage && !quill.root.contains(adProfileState.selectedEditorImage)) {
+            setSelectedEditorImage(null);
+        }
+        notifyEditorChanged();
+        // 슬라이더 조작 중 생기는 본문 변경으로는 바 위치를 옮기지 않습니다.
+        if (document.activeElement !== imageSizeInput) positionAdProfileEditorImageResize();
+    });
     quill.on('selection-change', (range) => {
         if (!range) saveDraftDataCallback();
     });
@@ -321,6 +381,20 @@ function bindDescriptionEditor({ syncPreview, saveDraftData: saveDraftDataCallba
         const targetImage = event.target?.closest?.('img');
         setSelectedEditorImage(targetImage || null);
     });
+
+    // 이미지 로드/화면 크기 변경 시 위치를 다시 맞춥니다.
+    quill.root.addEventListener('load', positionAdProfileEditorImageResize, true);
+    window.addEventListener('resize', positionAdProfileEditorImageResize);
+
+    // 에디터 밖을 누르면 크기 조절 바를 닫습니다.
+    document.addEventListener('mousedown', (event) => {
+        if (!adProfileState.selectedEditorImage) return;
+        const editorWrapper = descriptionEditor.closest('.ad-profile-editor');
+        if (editorWrapper && !editorWrapper.contains(event.target)) setSelectedEditorImage(null);
+    });
+
+    // 슬라이더를 놓았을 때 이미지 위치가 바뀌었으면(옆 이미지와 한 줄이 되는 등) 바를 다시 맞춥니다.
+    imageSizeInput?.addEventListener('change', positionAdProfileEditorImageResize);
 
     imageSizeInput?.addEventListener('input', () => {
         const selectedImage = adProfileState.selectedEditorImage;
@@ -331,23 +405,28 @@ function bindDescriptionEditor({ syncPreview, saveDraftData: saveDraftDataCallba
     });
 
     editorImageInput?.addEventListener('change', async () => {
-        const file = editorImageInput.files?.[0];
-        if (!file || !file.type.startsWith('image/')) return;
+        const files = Array.from(editorImageInput.files || []).filter((file) => String(file.type || '').startsWith('image/'));
+        editorImageInput.value = '';
+        if (!files.length) return;
+
+        const availableCount = AD_PROFILE_DESCRIPTION_IMAGE_LIMIT - quill.root.querySelectorAll('img').length;
+        if (files.length > availableCount) {
+            showSaveMessage(`상세정보 이미지는 최대 ${AD_PROFILE_DESCRIPTION_IMAGE_LIMIT}개까지 등록할 수 있습니다. (추가 가능: ${Math.max(0, availableCount)}개)`);
+            return;
+        }
 
         try {
-            const imageUrl = await readAdImageAsDataUrl(file);
-            const selection = quill.getSelection(true);
-            const insertIndex = selection ? selection.index : quill.getLength();
-            quill.insertEmbed(insertIndex, 'image', imageUrl, 'user');
-            quill.setSelection(insertIndex + 1, 0, 'silent');
-            const insertedImage = quill.root.querySelectorAll('img')[quill.root.querySelectorAll('img').length - 1];
-            applyEditorImageWidth(insertedImage, 100);
-            setSelectedEditorImage(insertedImage);
+            for (const file of files) {
+                const imageUrl = await readAdImageAsDataUrl(file);
+                insertEditorImageOnOwnLine(quill, imageUrl);
+                const insertedImage = Array.from(quill.root.querySelectorAll('img'))
+                    .find((image) => image.getAttribute('src') === imageUrl && !image.style.width);
+                applyEditorImageWidth(insertedImage, 100);
+                setSelectedEditorImage(insertedImage || null);
+            }
             notifyEditorChanged();
         } catch (error) {
             showSaveMessage(error.message || '에디터 이미지 첨부에 실패했습니다.');
-        } finally {
-            editorImageInput.value = '';
         }
     });
 }

@@ -1079,6 +1079,34 @@ function setSelectedPostEditorImage(imageElement) {
     const widthPercent = getPostEditorImageWidthPercent(imageElement);
     if (sizeInput) sizeInput.value = String(widthPercent);
     if (sizeValue) sizeValue.textContent = `${widthPercent}%`;
+    positionPostEditorImageResize();
+}
+
+/**
+ * 이미지 크기 조절 바를 선택한 이미지 바로 위에 띄웁니다.
+ * 크기를 바꿔도 이미지 윗변은 그대로라 바와 이미지가 계속 붙어 있습니다.
+ * (에디터 래퍼 .post-editor 기준 절대 위치)
+ */
+function positionPostEditorImageResize() {
+    const resizeControl = document.getElementById('post-editor-image-resize');
+    const editorWrapper = resizeControl?.closest('.post-editor');
+    const image = selectedPostEditorImage;
+    if (!resizeControl || !editorWrapper || !image || resizeControl.classList.contains('hidden')) return;
+
+    const wrapperRect = editorWrapper.getBoundingClientRect();
+    const imageRect = image.getBoundingClientRect();
+    const gap = 8;
+    // 라벨 + 슬라이더 + % 표시가 편하게 들어가는 최소 너비
+    const minControlWidth = 280;
+    const controlWidth = Math.min(Math.max(imageRect.width, minControlWidth), wrapperRect.width - gap * 2);
+    const maxLeft = wrapperRect.width - controlWidth - gap;
+    const left = Math.min(Math.max(imageRect.left - wrapperRect.left, gap), Math.max(gap, maxLeft));
+
+    resizeControl.style.width = `${controlWidth}px`;
+    resizeControl.style.left = `${left}px`;
+    // 맨 위 이미지라 위쪽 공간이 없으면 툴바 위에 겹쳐서라도 에디터 안에 둡니다.
+    const top = imageRect.top - wrapperRect.top - resizeControl.offsetHeight - gap;
+    resizeControl.style.top = `${Math.max(gap, top)}px`;
 }
 
 /**
@@ -1132,10 +1160,17 @@ async function insertImagesIntoPostEditor(files = []) {
     try {
         for (const file of imageFiles) {
             const imageUrl = await prepareImageForUpload(file);
+            // 같은 문단에 이미지가 이어 붙으면 크기를 줄였을 때 옆으로 이동해 편집이 어려우므로 별도 줄로 넣습니다.
             const selection = postContentEditor.getSelection(true);
-            const insertIndex = selection ? selection.index : postContentEditor.getLength();
+            let insertIndex = selection ? selection.index : Math.max(0, postContentEditor.getLength() - 1);
+            const [, offsetInLine] = postContentEditor.getLine(insertIndex);
+            if (offsetInLine > 0) {
+                postContentEditor.insertText(insertIndex, '\n', 'user');
+                insertIndex += 1;
+            }
             postContentEditor.insertEmbed(insertIndex, 'image', imageUrl, 'user');
-            postContentEditor.setSelection(insertIndex + 1, 0, 'silent');
+            postContentEditor.insertText(insertIndex + 1, '\n', 'user');
+            postContentEditor.setSelection(insertIndex + 2, 0, 'silent');
 
             const insertedImage = getPostEditorImages().find((image) => image.getAttribute('src') === imageUrl && !image.style.width);
             applyPostEditorImageWidth(insertedImage, 100);
@@ -1195,10 +1230,24 @@ function setupPostContentEditor() {
             setSelectedPostEditorImage(null);
         }
         handlePostEditorChanged();
+        // 슬라이더 조작 중 생기는 본문 변경으로는 바 위치를 옮기지 않습니다.
+        if (document.activeElement !== sizeInput) positionPostEditorImageResize();
     });
 
     postContentEditor.root.addEventListener('click', (event) => {
         setSelectedPostEditorImage(event.target?.closest?.('img') || null);
+    });
+
+    // 이미지가 로드되며 높이가 바뀌거나, 화면 크기/에디터 스크롤이 바뀌면 위치를 다시 맞춥니다.
+    postContentEditor.root.addEventListener('load', positionPostEditorImageResize, true);
+    postContentEditor.root.addEventListener('scroll', positionPostEditorImageResize);
+    window.addEventListener('resize', positionPostEditorImageResize);
+
+    // 에디터 밖을 누르면 크기 조절 바를 닫습니다.
+    document.addEventListener('mousedown', (event) => {
+        if (!selectedPostEditorImage) return;
+        const editorWrapper = editorElement.closest('.post-editor');
+        if (editorWrapper && !editorWrapper.contains(event.target)) setSelectedPostEditorImage(null);
     });
 
     // 붙여넣기/끌어놓기한 이미지 파일도 압축·개수 제한을 거쳐 에디터 안에 삽입합니다.
@@ -1218,6 +1267,9 @@ function setupPostContentEditor() {
         await insertImagesIntoPostEditor(files);
     });
 
+    // 슬라이더를 놓았을 때 이미지 위치가 바뀌었으면(옆 이미지와 한 줄이 되는 등) 바를 다시 맞춥니다.
+    sizeInput?.addEventListener('change', positionPostEditorImageResize);
+
     sizeInput?.addEventListener('input', () => {
         if (!selectedPostEditorImage || !postContentEditor.root.contains(selectedPostEditorImage)) {
             setSelectedPostEditorImage(null);
@@ -1225,6 +1277,7 @@ function setupPostContentEditor() {
         }
         applyPostEditorImageWidth(selectedPostEditorImage, sizeInput.value);
         if (sizeValue) sizeValue.textContent = `${sizeInput.value}%`;
+        // 크기를 바꾸는 동안 바가 따라 움직이면 조작이 어려우므로 위치는 이미지를 클릭한 시점에 고정합니다.
         handlePostEditorChanged();
     });
 }

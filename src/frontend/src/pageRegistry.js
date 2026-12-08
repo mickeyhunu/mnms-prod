@@ -376,7 +376,7 @@ const pageRegistry = {
                                 <button type="button" class="ql-image" aria-label="이미지 첨부"></button>
                             </span>
                         </div>
-                        <input id="ad-profile-editor-image-input" class="hidden" accept="image/*" type="file">
+                        <input id="ad-profile-editor-image-input" class="hidden" accept="image/*" type="file" multiple>
                         <div id="ad-profile-description-editor" class="ad-profile-editor-content"></div>
                         <div id="ad-profile-editor-image-resize" class="ad-profile-editor-image-resize hidden" aria-live="polite">
                             <label for="ad-profile-editor-image-size">이미지 크기</label>
@@ -1464,7 +1464,7 @@ const pageRegistry = {
                                     <button type="button" class="ql-image" aria-label="이미지 첨부"></button>
                                 </span>
                             </div>
-                            <input id="post-editor-image-input" class="hidden" accept="image/*,.heic,.heif" type="file">
+                            <input id="post-editor-image-input" class="hidden" accept="image/*" type="file" multiple>
                             <div id="post-content-editor" class="post-editor-content"></div>
                             <div id="post-editor-image-resize" class="post-editor-image-resize hidden" aria-live="polite">
                                 <label for="post-editor-image-size">이미지 크기</label>
