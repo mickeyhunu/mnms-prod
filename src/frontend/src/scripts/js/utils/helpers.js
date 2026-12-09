@@ -540,6 +540,113 @@ function extractRichTextImageSources(content) {
       .filter(Boolean);
 }
 
+// 모바일 웹 에디터 툴바 동작 (게시글 작성 에디터와 광고프로필 상세정보 에디터에서 같이 사용합니다)
+// - 평소: CSS로 본문 아래에 두고 하단 풋터 위에 붙여 둡니다(position: sticky).
+// - 입력 중(키보드가 열린 상태): body에 rich-editor-keyboard-open 클래스를 붙여 풋터를 숨기고,
+//   툴바를 키보드 바로 위에 고정합니다(position: fixed). 아이폰처럼 키보드가 화면 크기를 줄이지 않는
+//   브라우저도 있어 visualViewport로 키보드 높이를 계산해 --rich-editor-keyboard-offset에 넣습니다.
+// - 입력 중인 커서가 툴바·풋터·키보드에 가려지지 않게 스크롤합니다.
+const RICH_EDITOR_MOBILE_QUERY = '(max-width: 768px)';
+const RICH_EDITOR_KEYBOARD_CLASS = 'rich-editor-keyboard-open';
+
+function setupMobileQuillToolbar(quill) {
+   const toolbar = quill?.getModule?.('toolbar')?.container;
+   if (!toolbar) return;
+
+   const mobileQuery = window.matchMedia(RICH_EDITOR_MOBILE_QUERY);
+   const viewport = window.visualViewport;
+   let caretFrameId = 0;
+   let offsetFrameId = 0;
+   let blurTimerId = 0;
+
+   const isEditing = () => mobileQuery.matches && quill.root.contains(document.activeElement);
+
+   const updateKeyboardOffset = () => {
+      offsetFrameId = 0;
+      if (!document.body.classList.contains(RICH_EDITOR_KEYBOARD_CLASS)) return;
+      // 레이아웃 화면 아래쪽 중 키보드에 가려진 높이입니다. 안드로이드처럼 화면 자체가 줄어드는 경우 0입니다.
+      const coveredHeight = viewport
+         ? Math.max(0, window.innerHeight - (viewport.offsetTop + viewport.height))
+         : 0;
+      document.documentElement.style.setProperty('--rich-editor-keyboard-offset', `${Math.round(coveredHeight)}px`);
+   };
+   const scheduleKeyboardOffset = () => {
+      if (!offsetFrameId) offsetFrameId = window.requestAnimationFrame(updateKeyboardOffset);
+   };
+
+   const keepCaretVisible = () => {
+      caretFrameId = 0;
+      const toolbarPosition = window.getComputedStyle(toolbar).position;
+      if (toolbarPosition !== 'sticky' && toolbarPosition !== 'fixed') return;
+      const range = quill.getSelection();
+      if (!range) return;
+
+      const caretBounds = quill.getBounds(range.index + range.length);
+      const caretBottom = quill.container.getBoundingClientRect().top + caretBounds.bottom;
+      const viewportBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      const visibleBottom = Math.min(toolbar.getBoundingClientRect().top, viewportBottom) - 8;
+      if (caretBottom > visibleBottom) {
+         window.scrollBy(0, caretBottom - visibleBottom);
+      }
+   };
+   const scheduleCaretCheck = () => {
+      if (!caretFrameId) caretFrameId = window.requestAnimationFrame(keepCaretVisible);
+   };
+
+   const setEditingState = (editing) => {
+      document.body.classList.toggle(RICH_EDITOR_KEYBOARD_CLASS, editing);
+      if (editing) {
+         scheduleKeyboardOffset();
+      } else {
+         document.documentElement.style.removeProperty('--rich-editor-keyboard-offset');
+      }
+   };
+
+   quill.on('editor-change', (eventName, ...args) => {
+      if (eventName === 'selection-change') {
+         window.clearTimeout(blurTimerId);
+         if (!args[0]) {
+            // 툴바 목록 선택처럼 잠깐 포커스가 빠졌다 돌아오는 경우가 있어 조금 기다린 뒤 확인합니다.
+            blurTimerId = window.setTimeout(() => setEditingState(isEditing()), 200);
+            return;
+         }
+         setEditingState(isEditing());
+      }
+      scheduleCaretCheck();
+   });
+
+   // 본문 밖을 눌러도 선택 영역이 그대로 남아 selection-change가 오지 않는 경우가 있어 포커스 이벤트로도 확인합니다.
+   quill.root.addEventListener('focusin', () => {
+      window.clearTimeout(blurTimerId);
+      setEditingState(isEditing());
+   });
+   quill.root.addEventListener('focusout', () => {
+      window.clearTimeout(blurTimerId);
+      blurTimerId = window.setTimeout(() => setEditingState(isEditing()), 200);
+   });
+
+   // 툴바 버튼을 눌러도 본문 포커스가 유지되어 키보드가 닫히지 않게 합니다.
+   toolbar.addEventListener('mousedown', (event) => {
+      if (!mobileQuery.matches) return;
+      if (event.target.closest('.ql-image')) return;
+      event.preventDefault();
+   });
+
+   if (viewport) {
+      viewport.addEventListener('resize', () => {
+         scheduleKeyboardOffset();
+         if (isEditing()) scheduleCaretCheck();
+      });
+      viewport.addEventListener('scroll', scheduleKeyboardOffset);
+   }
+   const handleMediaChange = () => setEditingState(isEditing());
+   if (typeof mobileQuery.addEventListener === 'function') {
+      mobileQuery.addEventListener('change', handleMediaChange);
+   } else if (typeof mobileQuery.addListener === 'function') {
+      mobileQuery.addListener(handleMediaChange);
+   }
+}
+
 function findBlockedExpression(text) {
    const profanityFilter = window.KoProfanityFilter;
    if (profanityFilter && typeof profanityFilter.findProfanity === 'function') {

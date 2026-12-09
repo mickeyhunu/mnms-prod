@@ -172,6 +172,76 @@
     white-space: nowrap;
 }
 
+/*
+ * 모바일: 웹 에디터 툴바를 본문 아래로 옮기고 하단 풋터 바로 위에 붙여 둡니다.
+ * 긴 글을 쓰다가 서식을 바꾸려고 위로 스크롤하지 않아도 되도록 하기 위함입니다.
+ * 게시글 작성(.post-editor)과 광고프로필 상세정보(.ad-profile-editor) 에디터에 같이 적용됩니다.
+ */
+@media (max-width: 768px) {
+    .post-editor.post-editor--quill,
+    .ad-profile-editor.ad-profile-editor--quill {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .post-editor.post-editor--quill > .ql-toolbar.ql-snow,
+    .ad-profile-editor.ad-profile-editor--quill > .ql-toolbar.ql-snow {
+        order: 2;
+        position: sticky;
+        bottom: var(--editor-toolbar-bottom-offset, 0px);
+        z-index: 20;
+        border-top: 1px solid #e9ecef;
+        border-bottom: 0;
+        border-radius: 0 0 14px 14px;
+        box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.06);
+    }
+
+    /* 하단 풋터(.bottom-nav-footer, 높이 69px)가 있으면 그 위에 붙입니다. */
+    body.has-bottom-nav {
+        --editor-toolbar-bottom-offset: 69px;
+    }
+
+    .post-editor.post-editor--quill > .ql-container.ql-snow,
+    .ad-profile-editor.ad-profile-editor--quill > .ql-container.ql-snow {
+        order: 1;
+        border-radius: 14px 14px 0 0;
+    }
+
+    /*
+     * 입력 중(키보드가 열린 상태, helpers.js의 setupMobileQuillToolbar가 body에 클래스를 붙입니다):
+     * 하단 풋터를 숨기고 툴바를 화면 폭 전체로 키보드 바로 위에 고정합니다.
+     */
+    body.rich-editor-keyboard-open .bottom-nav-footer {
+        display: none;
+    }
+
+    body.rich-editor-keyboard-open .post-editor.post-editor--quill > .ql-toolbar.ql-snow,
+    body.rich-editor-keyboard-open .ad-profile-editor.ad-profile-editor--quill > .ql-toolbar.ql-snow {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: var(--rich-editor-keyboard-offset, 0px);
+        z-index: 120;
+        border-radius: 0;
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    body.rich-editor-keyboard-open .post-editor.post-editor--quill > .ql-container.ql-snow,
+    body.rich-editor-keyboard-open .ad-profile-editor.ad-profile-editor--quill > .ql-container.ql-snow {
+        border-radius: 14px;
+    }
+
+    /* 툴바가 아래에 있으므로 글씨 크기·색상·정렬 목록은 위로 펼칩니다. */
+    .post-editor.post-editor--quill > .ql-toolbar.ql-snow .ql-picker-options,
+    .ad-profile-editor.ad-profile-editor--quill > .ql-toolbar.ql-snow .ql-picker-options {
+        top: auto;
+        bottom: 100%;
+        margin-top: 0;
+        margin-bottom: 4px;
+    }
+}
+
 
 .post-card {
     background: var(--surface-color);
