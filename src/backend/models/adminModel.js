@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { getPool, getChatbotPool } = require('../config/database');
 const { buildCumulativeAdDaysSql } = require('../utils/adDaysSql');
-const { createSeoSlugWithId, extractTrailingSlugId, normalizeSeoSlug } = require('../utils/seoSlug');
+const { extractTrailingSlugId, normalizeSeoSlug } = require('../utils/seoSlug');
 const { pickUserRow } = require('../utils/response');
 const { ensureResolvedLoginRestriction, getUserActivityStats, getUserActivityDetails, getUserLoginHistories, getBusinessProfileByUserId, updateBusinessProfileReviewByUserId: updateBusinessProfileReviewRecordByUserId, updateBusinessAuthorNicknameSnapshots } = require('./userModel');
 const { getStoreByNo, listStores } = require('./liveModel');
@@ -1156,14 +1156,10 @@ async function findPublicBusinessAdBySlug(slug) {
 
   const slugId = extractTrailingSlugId(normalizedSlug);
   if (slugId) {
+    // 제목이 바뀌어 예전 주소로 들어와도 끝의 id로 찾습니다. server.js가 대표 주소로 301 이동시켜 기존 색인을 이어받습니다.
     const adById = await findPublicBusinessAdById(slugId);
     if (adById) {
-      const canonicalSlug = normalizeSeoSlug(createSeoSlugWithId(adById.title || adById.businessName, adById.id, 'business'));
-      const fallbackSlug = normalizeSeoSlug(`business-${adById.id}`);
-      const numericSlug = String(adById.id);
-      if ([canonicalSlug, fallbackSlug, numericSlug].includes(normalizedSlug)) {
-        return adById;
-      }
+      return adById;
     }
   }
 
