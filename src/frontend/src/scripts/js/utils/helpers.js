@@ -625,11 +625,62 @@ function setupMobileQuillToolbar(quill) {
       blurTimerId = window.setTimeout(() => setEditingState(isEditing()), 200);
    });
 
-   // 툴바 버튼을 눌러도 본문 포커스가 유지되어 키보드가 닫히지 않게 합니다.
+   // 툴바 버튼을 눌러도 본문 포커스가 유지되어 키보드가 닫히지 않게 합니다. (마우스·펜 입력)
    toolbar.addEventListener('mousedown', (event) => {
       if (!mobileQuery.matches) return;
       if (event.target.closest('.ql-image')) return;
       event.preventDefault();
+   });
+
+   // 터치 입력은 브라우저가 만들어 주는 click에 맡기지 않고 손을 뗄 때 직접 실행합니다.
+   // 빠르게 연달아 누르면 더블탭 확대로 처리되거나, 손가락이 조금만 움직여도 click이 취소되거나,
+   // 포커스가 잠깐 빠지며 툴바 위치가 바뀌어 click이 다른 곳에 떨어지는 등 "가끔 안 눌림"이 생기기 때문입니다.
+   const TOOLBAR_TAP_SELECTOR = 'button, .ql-picker-label, .ql-picker-item';
+   const TOOLBAR_TAP_MOVE_LIMIT = 12;
+   let tapTarget = null;
+   let tapStartX = 0;
+   let tapStartY = 0;
+
+   const activateToolbarControl = (control) => {
+      if (control.classList.contains('ql-picker-label')) {
+         // Quill 글씨 크기·색상·정렬 목록은 mousedown으로 열리고, body click으로 다른 목록이 닫힙니다.
+         control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+         control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+         return;
+      }
+      control.click();
+   };
+
+   toolbar.addEventListener('touchstart', (event) => {
+      tapTarget = null;
+      if (!mobileQuery.matches || event.touches.length !== 1) return;
+      const control = event.target.closest(TOOLBAR_TAP_SELECTOR);
+      if (!control || !toolbar.contains(control)) return;
+      // 기본 동작(포커스 이동·마우스 이벤트 생성·더블탭 확대)을 막아 본문 포커스와 키보드를 유지합니다.
+      event.preventDefault();
+      tapTarget = control;
+      tapStartX = event.touches[0].clientX;
+      tapStartY = event.touches[0].clientY;
+   }, { passive: false });
+
+   toolbar.addEventListener('touchmove', (event) => {
+      if (!tapTarget) return;
+      const touch = event.touches[0];
+      if (Math.abs(touch.clientX - tapStartX) > TOOLBAR_TAP_MOVE_LIMIT || Math.abs(touch.clientY - tapStartY) > TOOLBAR_TAP_MOVE_LIMIT) {
+         tapTarget = null;
+      }
+   }, { passive: true });
+
+   toolbar.addEventListener('touchend', (event) => {
+      const control = tapTarget;
+      tapTarget = null;
+      if (!control) return;
+      event.preventDefault();
+      activateToolbarControl(control);
+   }, { passive: false });
+
+   toolbar.addEventListener('touchcancel', () => {
+      tapTarget = null;
    });
 
    if (viewport) {

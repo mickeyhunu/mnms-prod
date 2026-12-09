@@ -194,6 +194,8 @@
         border-bottom: 0;
         border-radius: 0 0 14px 14px;
         box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.06);
+        /* 버튼을 빠르게 연달아 눌러도 더블탭 확대로 처리되지 않게 합니다. */
+        touch-action: manipulation;
     }
 
     /* 하단 풋터(.bottom-nav-footer, 높이 69px)가 있으면 그 위에 붙입니다. */
