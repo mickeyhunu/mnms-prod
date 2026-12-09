@@ -540,36 +540,6 @@ function extractRichTextImageSources(content) {
       .filter(Boolean);
 }
 
-// 모바일에서 웹 에디터 툴바가 하단에 붙어 있을 때(CSS position: sticky), 입력 중인 커서가 툴바·풋터에 가려지지 않게 스크롤합니다.
-// 게시글 작성 에디터와 광고프로필 상세정보 에디터에서 같이 사용합니다.
-function keepQuillCaretAboveStickyToolbar(quill) {
-   const toolbar = quill?.getModule?.('toolbar')?.container;
-   if (!toolbar) return;
-
-   let frameId = 0;
-   const adjust = () => {
-      frameId = 0;
-      if (window.getComputedStyle(toolbar).position !== 'sticky') return;
-      const range = quill.getSelection();
-      if (!range) return;
-
-      const caretBounds = quill.getBounds(range.index + range.length);
-      const caretBottom = quill.container.getBoundingClientRect().top + caretBounds.bottom;
-      const viewport = window.visualViewport;
-      const viewportBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-      const visibleBottom = Math.min(toolbar.getBoundingClientRect().top, viewportBottom) - 8;
-      if (caretBottom > visibleBottom) {
-         window.scrollBy(0, caretBottom - visibleBottom);
-      }
-   };
-
-   quill.on('editor-change', (eventName, ...args) => {
-      // selection-change의 첫 인자가 null이면 포커스가 빠진 것이므로 무시합니다.
-      if (eventName === 'selection-change' && !args[0]) return;
-      if (!frameId) frameId = window.requestAnimationFrame(adjust);
-   });
-}
-
 function findBlockedExpression(text) {
    const profanityFilter = window.KoProfanityFilter;
    if (profanityFilter && typeof profanityFilter.findProfanity === 'function') {
