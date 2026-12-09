@@ -1225,6 +1225,8 @@ function setupPostContentEditor() {
         }
     });
 
+    if (typeof keepQuillCaretAboveStickyToolbar === 'function') keepQuillCaretAboveStickyToolbar(postContentEditor);
+
     postContentEditor.on('text-change', () => {
         if (selectedPostEditorImage && !postContentEditor.root.contains(selectedPostEditorImage)) {
             setSelectedPostEditorImage(null);

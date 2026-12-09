@@ -685,6 +685,8 @@
     border: 1px solid #e9ecef;
     background: #fff;
     overflow: hidden;
+    /* clip은 hidden처럼 넘치는 부분을 자르지만 스크롤 영역을 만들지 않아, 모바일 에디터 툴바의 sticky 고정이 동작합니다. */
+    overflow: clip;
 }
 
 .ad-profile-notice {
