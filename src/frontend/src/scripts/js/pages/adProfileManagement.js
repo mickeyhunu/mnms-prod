@@ -364,7 +364,6 @@ function bindDescriptionEditor({ syncPreview, saveDraftData: saveDraftDataCallba
 
     adProfileState.descriptionEditor = quill;
     setDescriptionEditorHtml(descriptionInput.value);
-    if (typeof setupMobileQuillToolbar === 'function') setupMobileQuillToolbar(quill);
 
     quill.on('text-change', () => {
         if (adProfileState.selectedEditorImage && !quill.root.contains(adProfileState.selectedEditorImage)) {

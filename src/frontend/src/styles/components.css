@@ -173,7 +173,7 @@
 }
 
 /*
- * 모바일: 웹 에디터 툴바를 본문 아래로 옮기고 하단 풋터 바로 위에 붙여 둡니다.
+ * 모바일: 웹 에디터 툴바를 본문 아래로 옮기고, 스크롤할 때 하단 풋터 바로 위에 따라오게 합니다(position: sticky, CSS만 사용).
  * 긴 글을 쓰다가 서식을 바꾸려고 위로 스크롤하지 않아도 되도록 하기 위함입니다.
  * 게시글 작성(.post-editor)과 광고프로필 상세정보(.ad-profile-editor) 에디터에 같이 적용됩니다.
  */
@@ -207,31 +207,6 @@
     .ad-profile-editor.ad-profile-editor--quill > .ql-container.ql-snow {
         order: 1;
         border-radius: 14px 14px 0 0;
-    }
-
-    /*
-     * 입력 중(키보드가 열린 상태, helpers.js의 setupMobileQuillToolbar가 body에 클래스를 붙입니다):
-     * 하단 풋터를 숨기고 툴바를 화면 폭 전체로 키보드 바로 위에 고정합니다.
-     */
-    body.rich-editor-keyboard-open .bottom-nav-footer {
-        display: none;
-    }
-
-    body.rich-editor-keyboard-open .post-editor.post-editor--quill > .ql-toolbar.ql-snow,
-    body.rich-editor-keyboard-open .ad-profile-editor.ad-profile-editor--quill > .ql-toolbar.ql-snow {
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: var(--rich-editor-keyboard-offset, 0px);
-        z-index: 120;
-        border-radius: 0;
-        padding-left: 10px;
-        padding-right: 10px;
-    }
-
-    body.rich-editor-keyboard-open .post-editor.post-editor--quill > .ql-container.ql-snow,
-    body.rich-editor-keyboard-open .ad-profile-editor.ad-profile-editor--quill > .ql-container.ql-snow {
-        border-radius: 14px;
     }
 
     /* 툴바가 아래에 있으므로 글씨 크기·색상·정렬 목록은 위로 펼칩니다. */
