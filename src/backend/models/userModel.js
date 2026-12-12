@@ -314,6 +314,7 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
            WHEN p.board_type = 'ANON'
              AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS'
              AND UPPER(COALESCE(c.author_role_snapshot, u.role, 'MEMBER')) <> 'ADMIN' THEN '익명'
+           WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원'
            ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '익명')
          END AS actorNickname,
          CONCAT('내 게시글 "', p.title, '"에 새로운 댓글이 달렸습니다.') AS message
@@ -344,6 +345,7 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
            WHEN p.board_type = 'ANON'
              AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS'
              AND UPPER(COALESCE(c.author_role_snapshot, u.role, 'MEMBER')) <> 'ADMIN' THEN '익명'
+           WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원'
            ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '익명')
          END AS actorNickname,
          CONCAT('내 댓글에 새로운 대댓글이 달렸습니다.') AS message
@@ -375,6 +377,7 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
            WHEN p.board_type = 'ANON'
              AND COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') <> 'BUSINESS'
              AND UPPER(COALESCE(c.author_role_snapshot, u.role, 'MEMBER')) <> 'ADMIN' THEN '익명'
+           WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원'
            ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '익명')
          END AS actorNickname,
          CONCAT('"', p.title, '" 게시글 댓글에서 회원님을 언급했습니다.') AS message
@@ -466,7 +469,7 @@ async function getUserNotifications(userId, { limit = 50 } = {}) {
          NULL AS parentId,
          NULL AS content,
          p.created_at AS createdAt,
-         COALESCE(p.author_nickname_snapshot, author.nickname, '회원') AS actorNickname,
+         CASE WHEN author.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(p.author_nickname_snapshot, author.nickname, '회원') END AS actorNickname,
          CONCAT('내 광고 "', COALESCE(NULLIF(ba.title, ''), NULLIF(ba.business_name, ''), '광고'), '"에 새 조각 "', p.title, '"이 생성되었습니다.') AS message
        FROM posts p
        INNER JOIN business_ads ba
@@ -906,7 +909,6 @@ async function withdrawUserById(userId, { reason = '' } = {}) {
            last_nickname_changed_at = NOW(),
            login_id = ?,
            password = ?,
-           gender_digit = NULL,
            sms_consent = 0,
            marketing_consent = 0,
            privacy_consent = 0,
@@ -920,7 +922,8 @@ async function withdrawUserById(userId, { reason = '' } = {}) {
            account_status = 'SUSPENDED',
            login_restricted_until = NULL,
            is_login_restriction_permanent = 1,
-           withdrawal_reason = ?
+           withdrawal_reason = ?,
+           withdrawn_at = NOW()
        WHERE id = ?`,
       [withdrawnNickname, withdrawnLoginId, withdrawnPasswordHash, reason, userId]
     );

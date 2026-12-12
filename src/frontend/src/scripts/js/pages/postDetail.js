@@ -1097,7 +1097,9 @@ function renderPostDetail(post) {
     });
     const currentUser = Auth.getUser();
     const isAdminViewer = String(currentUser?.role || '').toUpperCase() === 'ADMIN';
-    const showRestrictionBadge = isHiddenPost && isAdminViewer;
+    // 가려진 글은 관리자와 글쓴이 본인에게만 원문과 함께 제한 표시를 보여줍니다.
+    const canViewHiddenContent = isAdminViewer || isCurrentAuthor;
+    const showRestrictionBadge = isHiddenPost && canViewHiddenContent;
     const anonymousAuthorLabel = isAdminViewer && post.authorNickname ? post.authorNickname : '익명';
     const postAuthorLabel = boardType === 'ANON' && !post.authorIsBusiness && !isAdminAuthor(post) ? anonymousAuthorLabel : `${post.authorNickname || ''}`;
 
@@ -1203,7 +1205,7 @@ function renderPostDetail(post) {
     const attachedImageUrls = Array.isArray(post.imageUrls)
         ? post.imageUrls.filter((url) => !inlineImageSources.has(String(url || '').trim()))
         : [];
-    if (attachedImageUrls.length > 0 && !isHiddenPost) {
+    if (attachedImageUrls.length > 0 && (!isHiddenPost || canViewHiddenContent)) {
         renderPostImages(attachedImageUrls);
     } else {
         renderPostImages([]);
@@ -1624,7 +1626,10 @@ function createCommentItem(comment, depth = 0) {
     const isOtherUser = Auth.isAuthenticated() && currentUser && !isAuthor;
     const canReportCommentByServer = comment.canReport !== false;
     const canReport = isOtherUser && canReportCommentByServer;
-    const hasActionMenu = !isDeletedComment && !isHiddenComment && (isAuthor || canGuestEdit || canReport);
+    const isAdminViewer = String(currentUser?.role || '').toUpperCase() === 'ADMIN';
+    // 관리자는 가려진 댓글에서도 메뉴를 열어 가리기를 해제할 수 있어야 합니다.
+    const canModerateComment = isAdminViewer && !isDeletedComment;
+    const hasActionMenu = canModerateComment || (!isDeletedComment && !isHiddenComment && (isAuthor || canGuestEdit || canReport));
     const replyMarker = depth > 0 ? '<span class="comment-reply-marker" aria-hidden="true"></span>' : '';
     const commentProfileHref = createMemberProfileHref(isAnonymousComment ? '' : comment.authorNickname);
     const commentAvatarMarkup = commentProfileHref
@@ -1655,11 +1660,12 @@ function createCommentItem(comment, depth = 0) {
                             <div class="comment-actions-wrapper">
                                 <button class="comment-more-btn" type="button" aria-label="댓글 더보기" onclick="toggleCommentActions(${comment.id})">⋯</button>
                                 <div class="comment-actions-menu hidden" id="comment-actions-${comment.id}">
-                                    ${(isAuthor || canGuestEdit) ? `
+                                    ${(isAuthor || canGuestEdit) && !isHiddenComment ? `
                                         <button class="comment-action-menu-btn" type="button" onclick="showCommentEditForm(${comment.id})">수정</button>
                                         <button class="comment-action-menu-btn danger" type="button" onclick="deleteComment(${comment.id})">삭제</button>
                                     ` : ''}
-                                    ${canReport ? `<button class="comment-action-menu-btn danger" type="button" onclick="reportComment(${comment.id})">신고</button>` : ''}
+                                    ${canReport && !isHiddenComment ? `<button class="comment-action-menu-btn danger" type="button" onclick="reportComment(${comment.id})">신고</button>` : ''}
+                                    ${canModerateComment ? `<button class="comment-action-menu-btn" type="button" onclick="toggleAdminCommentHidden(${comment.id}, ${isHiddenComment ? 'false' : 'true'})">${isHiddenComment ? '가리기 해제' : '가리기'}</button>` : ''}
                                 </div>
                             </div>
                         ` : ''}
@@ -2053,6 +2059,27 @@ async function handleAdminTogglePostHidden() {
         await loadPost();
     } catch (error) {
         console.error('게시글 가리기 변경 실패:', error);
+        if (error?.status === 401 || error?.status === 403) {
+            Auth.handleAuthError(error);
+        } else {
+            showNotification(error?.message || '가리기 설정 변경에 실패했습니다.', 'error');
+        }
+    }
+}
+
+async function toggleAdminCommentHidden(commentId, nextHidden) {
+    hideCommentActionMenu(commentId);
+    const confirmMessage = nextHidden
+        ? '이 댓글을 가리시겠습니까?\n일반 회원에게는 "관리자에 의해 제한된 댓글"로 표시됩니다.'
+        : '이 댓글의 가리기를 해제하시겠습니까?';
+    if (!confirm(confirmMessage)) return;
+
+    try {
+        await APIClient.put(`/admin/comments/${commentId}/hide`, { isHidden: nextHidden });
+        showNotification(nextHidden ? '댓글을 가렸습니다.' : '댓글 가리기를 해제했습니다.', 'success');
+        await loadComments();
+    } catch (error) {
+        console.error('댓글 가리기 변경 실패:', error);
         if (error?.status === 401 || error?.status === 403) {
             Auth.handleAuthError(error);
         } else {

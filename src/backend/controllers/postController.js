@@ -703,7 +703,7 @@ function sanitizePostForViewer(post, currentUser = null) {
     normalized.isPieceCancelled = lifecycle.isCancelled;
   }
 
-  if (normalized.isHidden && !isAdminViewer(currentUser)) {
+  if (normalized.isHidden && !canViewHiddenPost(post, currentUser)) {
     normalized.content = '관리자에 의해 제한된 게시글입니다.';
     normalized.imageUrls = [];
     normalized.imageUrl = null;
@@ -730,8 +730,13 @@ function isHiddenPost(post) {
   return Boolean(post?.is_hidden || post?.isHidden);
 }
 
+// 가려진 글은 관리자와 글쓴이 본인만 열람할 수 있습니다.
+function canViewHiddenPost(post, currentUser) {
+  return isAdminViewer(currentUser) || isSameUserId(currentUser?.id, post?.user_id ?? post?.userId);
+}
+
 function ensurePostAccessible(post, currentUser, res) {
-  if (!isHiddenPost(post) || isAdminViewer(currentUser)) {
+  if (!isHiddenPost(post) || canViewHiddenPost(post, currentUser)) {
     return true;
   }
 

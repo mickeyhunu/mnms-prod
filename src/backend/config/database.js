@@ -382,6 +382,7 @@ async function initDatabase() {
     { name: 'login_restricted_until', query: "ALTER TABLE users ADD COLUMN login_restricted_until DATETIME NULL AFTER account_status" },
     { name: 'is_login_restriction_permanent', query: "ALTER TABLE users ADD COLUMN is_login_restriction_permanent TINYINT(1) NOT NULL DEFAULT 0 AFTER login_restricted_until" },
     { name: 'withdrawal_reason', query: "ALTER TABLE users ADD COLUMN withdrawal_reason VARCHAR(500) NULL AFTER is_login_restriction_permanent" },
+    { name: 'withdrawn_at', query: "ALTER TABLE users ADD COLUMN withdrawn_at DATETIME NULL AFTER withdrawal_reason" },
     { name: 'identity_ci_hash', query: "ALTER TABLE users ADD COLUMN identity_ci_hash CHAR(64) NULL AFTER phone" },
     { name: 'identity_di_hash', query: "ALTER TABLE users ADD COLUMN identity_di_hash CHAR(64) NULL AFTER identity_ci_hash" },
     { name: 'phone_hash', query: "ALTER TABLE users ADD COLUMN phone_hash CHAR(64) NULL AFTER identity_di_hash" },
@@ -405,6 +406,16 @@ async function initDatabase() {
       await pool.query(column.query);
     }
   }
+
+  // 탈퇴 시각 컬럼 도입 전에 탈퇴한 회원도 탈퇴 회원으로 표시되도록 채워 넣습니다.
+  await pool.query(
+    `UPDATE users
+     SET withdrawn_at = COALESCE(last_nickname_changed_at, NOW())
+     WHERE withdrawn_at IS NULL
+       AND withdrawal_reason IS NOT NULL
+       AND account_status = 'SUSPENDED'
+       AND login_id REGEXP '^withdrawn[0-9]+$'`
+  );
 
   const [emailConsentColumn] = await pool.query(
     `SELECT 1
