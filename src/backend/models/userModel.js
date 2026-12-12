@@ -623,7 +623,7 @@ async function findPublicProfileByNickname(nickname, { includeAllActivity = fals
     : `AND ((COALESCE(u.role, 'MEMBER') <> 'BUSINESS' AND COALESCE(u.member_type, 'MEMBER') <> 'BUSINESS')
       OR __ALIAS__.author_role_snapshot = 'BUSINESS' OR __ALIAS__.author_member_type_snapshot = 'BUSINESS')`;
   const [rows] = await pool.query(
-    `SELECT u.id, u.nickname, u.profile_image_url AS profileImageUrl, u.total_points AS totalPoints,
+    `SELECT u.id, u.nickname, u.profile_image_url AS profileImageUrl, u.total_points AS totalPoints, u.withdrawn_at AS withdrawnAt,
             u.role, u.member_type AS memberType,
             u.profile_introduction AS profileIntroduction,
             u.profile_introduction AS profile_introduction,
@@ -923,7 +923,9 @@ async function withdrawUserById(userId, { reason = '' } = {}) {
            login_restricted_until = NULL,
            is_login_restriction_permanent = 1,
            withdrawal_reason = ?,
-           withdrawn_at = NOW()
+           withdrawn_at = NOW(),
+           profile_image_url = NULL,
+           profile_introduction = NULL
        WHERE id = ?`,
       [withdrawnNickname, withdrawnLoginId, withdrawnPasswordHash, reason, userId]
     );

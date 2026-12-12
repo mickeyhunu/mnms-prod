@@ -458,8 +458,10 @@ function buildAvatarStyle(source = {}) {
 }
 
 function createMemberProfileHref(nickname) {
+    // 시스템이 대신 표시하는 이름에는 프로필 링크를 걸지 않습니다.
+    const nonProfileDisplayNames = ['익명', '탈퇴한 회원', '알 수 없음', '비공개', '비회원', '운영팀'];
     const normalizedNickname = String(nickname || '').trim();
-    if (!normalizedNickname || normalizedNickname === '익명') return '';
+    if (!normalizedNickname || nonProfileDisplayNames.includes(normalizedNickname)) return '';
 
     return `/@${encodeURIComponent(normalizedNickname)}`;
 }
@@ -582,6 +584,10 @@ function isCurrentUserPostAuthor(post) {
     if (!currentUser) {
         return false;
     }
+    // 익명 글은 서버가 회원 번호 대신 본인 여부(isAuthor)만 내려줍니다.
+    if (post?.isAuthor) {
+        return true;
+    }
 
     const postAuthorId = post.authorId ?? post.userId;
     if (!postAuthorId) {
@@ -595,6 +601,9 @@ function isCurrentUserCommentAuthor(comment) {
     const currentUser = Auth.getUser();
     if (!currentUser) {
         return false;
+    }
+    if (comment?.isAuthor) {
+        return true;
     }
 
     const commentAuthorId = comment?.authorId ?? comment?.userId;
@@ -1158,7 +1167,7 @@ function renderPostDetail(post) {
     const editBtn = document.getElementById('edit-btn');
     const deleteBtn = document.getElementById('delete-btn');
     const reportBtn = document.getElementById('report-btn');
-    const isGuestPost = !post.authorId && !post.userId;
+    const isGuestPost = !post.hasMemberAuthor && !post.authorId && !post.userId;
     const isCommunityNoticePost = Boolean(post.isNotice);
     if (isHiddenPost) {
         if (messageBtn) messageBtn.style.display = 'none';
@@ -1180,7 +1189,8 @@ function renderPostDetail(post) {
         if (reportBtn) reportBtn.classList.add('hidden');
     } else {
         if (ownerActions) ownerActions.classList.add('hidden');
-        if (messageBtn && Auth.isAuthenticated()) {
+        // 익명 글처럼 작성자 번호가 감춰진 글에는 쪽지를 보낼 수 없습니다.
+        if (messageBtn && Auth.isAuthenticated() && currentPostAuthor.id) {
             messageBtn.style.display = 'inline-block';
         }
         if (editBtn) editBtn.classList.add('hidden');
@@ -1527,7 +1537,8 @@ async function loadComments() {
         const comments = Array.isArray(response)
             ? response
             : response.comments || response.content || [];
-        const activeCommentCount = comments.filter((comment) => !Boolean(comment.isDeleted)).length;
+        // 댓글 수는 목록·마이페이지와 같이 삭제·가려진 댓글을 빼고 셉니다.
+        const activeCommentCount = comments.filter((comment) => !Boolean(comment.isDeleted) && !Boolean(comment.isHidden)).length;
         
         const commentCount = document.getElementById('comment-count');
         if (commentCount) {
@@ -1592,6 +1603,7 @@ function createCommentItem(comment, depth = 0) {
     const currentUser = Auth.getUser();
     
     const isAuthor = currentUser && (
+        Boolean(comment.isAuthor) ||
         currentUser.id == (comment.authorId ?? comment.userId) ||
         String(currentUser.id) === String(comment.authorId ?? comment.userId) || 
         Number(currentUser.id) === Number(comment.authorId ?? comment.userId)
@@ -1622,14 +1634,16 @@ function createCommentItem(comment, depth = 0) {
         && !isHiddenComment
         && canReplyByServer
         && !isAdvertiserCommentRestrictedForPost();
-    const canGuestEdit = !Auth.isAuthenticated() && !comment.userId;
+    const canGuestEdit = !Auth.isAuthenticated() && !comment.hasMemberAuthor && !comment.userId;
     const isOtherUser = Auth.isAuthenticated() && currentUser && !isAuthor;
     const canReportCommentByServer = comment.canReport !== false;
     const canReport = isOtherUser && canReportCommentByServer;
     const isAdminViewer = String(currentUser?.role || '').toUpperCase() === 'ADMIN';
     // 관리자는 가려진 댓글에서도 메뉴를 열어 가리기를 해제할 수 있어야 합니다.
     const canModerateComment = isAdminViewer && !isDeletedComment;
-    const hasActionMenu = canModerateComment || (!isDeletedComment && !isHiddenComment && (isAuthor || canGuestEdit || canReport));
+    // 가려진 글의 댓글은 글쓴이도 열람만 할 수 있습니다.
+    const isOnHiddenPost = Boolean(currentPostDetail?.isHidden);
+    const hasActionMenu = canModerateComment || (!isOnHiddenPost && !isDeletedComment && !isHiddenComment && (isAuthor || canGuestEdit || canReport));
     const replyMarker = depth > 0 ? '<span class="comment-reply-marker" aria-hidden="true"></span>' : '';
     const commentProfileHref = createMemberProfileHref(isAnonymousComment ? '' : comment.authorNickname);
     const commentAvatarMarkup = commentProfileHref
@@ -1660,11 +1674,11 @@ function createCommentItem(comment, depth = 0) {
                             <div class="comment-actions-wrapper">
                                 <button class="comment-more-btn" type="button" aria-label="댓글 더보기" onclick="toggleCommentActions(${comment.id})">⋯</button>
                                 <div class="comment-actions-menu hidden" id="comment-actions-${comment.id}">
-                                    ${(isAuthor || canGuestEdit) && !isHiddenComment ? `
+                                    ${(isAuthor || canGuestEdit) && !isHiddenComment && !isOnHiddenPost ? `
                                         <button class="comment-action-menu-btn" type="button" onclick="showCommentEditForm(${comment.id})">수정</button>
                                         <button class="comment-action-menu-btn danger" type="button" onclick="deleteComment(${comment.id})">삭제</button>
                                     ` : ''}
-                                    ${canReport && !isHiddenComment ? `<button class="comment-action-menu-btn danger" type="button" onclick="reportComment(${comment.id})">신고</button>` : ''}
+                                    ${canReport && !isHiddenComment && !isOnHiddenPost ? `<button class="comment-action-menu-btn danger" type="button" onclick="reportComment(${comment.id})">신고</button>` : ''}
                                     ${canModerateComment ? `<button class="comment-action-menu-btn" type="button" onclick="toggleAdminCommentHidden(${comment.id}, ${isHiddenComment ? 'false' : 'true'})">${isHiddenComment ? '가리기 해제' : '가리기'}</button>` : ''}
                                 </div>
                             </div>

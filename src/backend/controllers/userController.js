@@ -448,7 +448,7 @@ async function updateMyProfile(req, res, next) {
       return res.status(400).json({ message: '자기소개는 200자 이하로 입력해 주세요.' });
     }
 
-    const nicknameValidation = validateNickname(nickname);
+    const nicknameValidation = validateNickname(nickname, { currentNickname: req.user.nickname });
     if (!nicknameValidation.valid) {
       return res.status(400).json({ message: nicknameValidation.message });
     }
@@ -600,7 +600,11 @@ async function publicProfile(req, res, next) {
     const isAdminViewer = String(req.user?.role || '').toUpperCase() === 'ADMIN';
     const profile = await findPublicProfileByNickname(nickname, { includeAllActivity: isAdminViewer });
     const isAdminProfile = String(profile?.role || '').toUpperCase() === 'ADMIN';
-    if (!profile || isAdminProfile) return res.status(404).json({ message: '회원을 찾을 수 없습니다.' });
+    // 탈퇴 회원 프로필은 관리자만 볼 수 있습니다.
+    const isWithdrawnProfile = Boolean(profile?.withdrawnAt);
+    if (!profile || isAdminProfile || (isWithdrawnProfile && !isAdminViewer)) {
+      return res.status(404).json({ message: '회원을 찾을 수 없습니다.' });
+    }
 
     const totalPoints = Number(profile.totalPoints || 0);
     const memberLevel = resolveMemberLevel(totalPoints);

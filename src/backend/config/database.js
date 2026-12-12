@@ -416,6 +416,14 @@ async function initDatabase() {
        AND account_status = 'SUSPENDED'
        AND login_id REGEXP '^withdrawn[0-9]+$'`
   );
+  // 탈퇴 회원의 프로필 사진·소개글은 남기지 않습니다(이전에 탈퇴한 회원 포함).
+  await pool.query(
+    `UPDATE users
+     SET profile_image_url = NULL,
+         profile_introduction = NULL
+     WHERE withdrawn_at IS NOT NULL
+       AND (profile_image_url IS NOT NULL OR profile_introduction IS NOT NULL)`
+  );
 
   const [emailConsentColumn] = await pool.query(
     `SELECT 1

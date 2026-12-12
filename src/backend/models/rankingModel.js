@@ -32,7 +32,8 @@ async function getMonthlyRankings(options = {}) {
   const period = periodRows[0];
   const params = [period.monthStartUtc, period.nextMonthStartUtc, limit];
 
-  const memberWhere = `COALESCE(u.member_type, 'MEMBER') = 'MEMBER' AND COALESCE(u.role, 'MEMBER') <> 'ADMIN'`;
+  // 탈퇴 회원은 랭킹에서 제외합니다.
+  const memberWhere = `COALESCE(u.member_type, 'MEMBER') = 'MEMBER' AND COALESCE(u.role, 'MEMBER') <> 'ADMIN' AND u.withdrawn_at IS NULL`;
 
   const [pointsRows, attendanceRows, recommendedRows] = await Promise.all([
     pool.query(

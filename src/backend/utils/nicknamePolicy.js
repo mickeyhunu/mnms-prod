@@ -12,6 +12,18 @@ const BLOCKED_NICKNAME_TERMS = [
   '좆'
 ];
 
+// 시스템 표시 이름과 헷갈리는 닉네임(사칭)을 막습니다. 공백·대소문자를 무시하고 비교합니다.
+const RESERVED_NICKNAME_TERMS = ['탈퇴', '관리자', '운영자', '운영팀', '익명', 'admin'];
+const RESERVED_NICKNAME_EXACT = ['비회원', '비공개', '알수없음', '회원', '조각원'];
+
+function findReservedNicknameTerm(value) {
+  const normalized = normalizeNickname(value);
+  if (!normalized) return null;
+  return RESERVED_NICKNAME_TERMS.find((term) => normalized.includes(term))
+    || RESERVED_NICKNAME_EXACT.find((term) => normalized === term)
+    || null;
+}
+
 function getNicknameLength(value) {
   return Array.from(String(value || '').trim()).length;
 }
@@ -30,7 +42,12 @@ function hasStandaloneJamo(value) {
   return /[ㄱ-ㅎㅏ-ㅣ]/.test(String(value || ''));
 }
 
-function validateNickname(value) {
+/**
+ * @param {object} [options]
+ * @param {boolean} [options.allowReserved] 관리자가 회원 정보를 수정할 때처럼 예약어 검사를 건너뜁니다.
+ * @param {string} [options.currentNickname] 지금 쓰는 닉네임을 그대로 저장할 때는 예약어 검사를 건너뜁니다.
+ */
+function validateNickname(value, { allowReserved = false, currentNickname = null } = {}) {
   const nickname = String(value || '').trim();
   const length = getNicknameLength(nickname);
 
@@ -56,6 +73,14 @@ function validateNickname(value) {
     };
   }
 
+  const isUnchanged = currentNickname != null && String(currentNickname).trim() === nickname;
+  if (!allowReserved && !isUnchanged && findReservedNicknameTerm(nickname)) {
+    return {
+      valid: false,
+      message: '운영팀·탈퇴·익명 등 시스템 표시와 헷갈리는 닉네임은 사용할 수 없습니다.'
+    };
+  }
+
   return { valid: true, message: '' };
 }
 
@@ -63,5 +88,6 @@ module.exports = {
   NICKNAME_MIN_LENGTH,
   NICKNAME_MAX_LENGTH,
   findBlockedNicknameTerm,
+  findReservedNicknameTerm,
   validateNickname
 };

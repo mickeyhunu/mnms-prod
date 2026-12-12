@@ -170,7 +170,7 @@ async function listPosts(page = 0, size = 10, options = {}) {
               p.notice_target_boards AS noticeTargetBoards,
               p.is_hidden AS isHidden, p.is_deleted AS isDeleted, p.deleted_at AS deletedAt, p.deleted_by AS deletedBy, p.piece_closed_at AS pieceClosedAt,
               p.view_count AS viewCount, p.image_urls AS imageUrls, p.created_at AS createdAt, p.updated_at AS updatedAt,
-              CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(p.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname,
+              CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(p.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname, CASE WHEN u.withdrawn_at IS NOT NULL THEN COALESCE(u.nickname, p.author_nickname_snapshot) END AS withdrawnAuthorNickname,
               COALESCE(p.author_role_snapshot, u.role, 'MEMBER') AS authorRole,
               COALESCE(p.author_member_type_snapshot, u.member_type, 'MEMBER') AS authorMemberType,
               CASE
@@ -263,6 +263,7 @@ async function listPosts(page = 0, size = 10, options = {}) {
          FROM comments c
          WHERE c.post_id IN (?)
            AND c.is_deleted = 0
+           AND c.is_hidden = 0
          GROUP BY c.post_id`,
         [postIds]
       ),
@@ -443,7 +444,7 @@ async function findPostDetailById(id, options = {}) {
             p.notice_target_boards AS noticeTargetBoards,
             p.is_hidden AS isHidden, p.is_deleted AS isDeleted, p.deleted_at AS deletedAt, p.deleted_by AS deletedBy, p.piece_closed_at AS pieceClosedAt,
             p.view_count AS viewCount, p.image_urls AS imageUrls, p.created_at AS createdAt, p.updated_at AS updatedAt,
-            CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(p.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname,
+            CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(p.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname, CASE WHEN u.withdrawn_at IS NOT NULL THEN COALESCE(u.nickname, p.author_nickname_snapshot) END AS withdrawnAuthorNickname,
             COALESCE(p.author_role_snapshot, u.role, 'MEMBER') AS authorRole,
             COALESCE(p.author_member_type_snapshot, u.member_type, 'MEMBER') AS authorMemberType,
             CASE
@@ -659,7 +660,7 @@ async function listComments(postId) {
   const pool = getPool();
   const [rows] = await pool.query(
       `SELECT c.id, c.post_id AS postId, c.user_id AS userId, c.parent_id AS parentId, c.is_secret AS isSecret, c.is_hidden AS isHidden, c.is_deleted AS isDeleted, c.content, c.created_at AS createdAt,
-            CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname,
+            CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname, CASE WHEN u.withdrawn_at IS NOT NULL THEN COALESCE(u.nickname, c.author_nickname_snapshot) END AS withdrawnAuthorNickname,
             COALESCE(c.author_role_snapshot, u.role, 'MEMBER') AS authorRole,
             COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') AS authorMemberType,
             CASE
@@ -702,7 +703,7 @@ async function listAllCommentsForAdmin() {
   const pool = getPool();
   const [rows] = await pool.query(
     `SELECT c.id, c.post_id AS postId, c.user_id AS userId, c.parent_id AS parentId, c.is_secret AS isSecret, c.is_hidden AS isHidden, c.is_deleted AS isDeleted, c.content, c.created_at AS createdAt,
-            COALESCE(c.author_nickname_snapshot, u.nickname, '비회원') AS authorNickname,
+            CASE WHEN u.withdrawn_at IS NOT NULL THEN COALESCE(u.nickname, c.author_nickname_snapshot) ELSE COALESCE(c.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname,
             COALESCE(c.author_role_snapshot, u.role, 'MEMBER') AS authorRole,
             COALESCE(c.author_member_type_snapshot, u.member_type, 'MEMBER') AS authorMemberType,
             p.board_type AS boardType
@@ -1010,7 +1011,7 @@ async function listBestPosts(boardType = 'ALL') {
   const selectQuery = `SELECT p.id, p.title, p.content, p.user_id AS userId, p.board_type AS boardType,
             p.is_notice AS isNotice, p.notice_type AS noticeType, p.is_pinned AS isPinned, p.piece_closed_at AS pieceClosedAt,
             p.view_count AS viewCount, p.image_urls AS imageUrls, p.created_at AS createdAt, p.updated_at AS updatedAt,
-            CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(p.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname,
+            CASE WHEN u.withdrawn_at IS NOT NULL THEN '탈퇴한 회원' ELSE COALESCE(p.author_nickname_snapshot, u.nickname, '비회원') END AS authorNickname, CASE WHEN u.withdrawn_at IS NOT NULL THEN COALESCE(u.nickname, p.author_nickname_snapshot) END AS withdrawnAuthorNickname,
             COALESCE(p.author_role_snapshot, u.role, 'MEMBER') AS authorRole,
             COALESCE(p.author_member_type_snapshot, u.member_type, 'MEMBER') AS authorMemberType,
             (
@@ -1042,7 +1043,7 @@ async function listBestPosts(boardType = 'ALL') {
      LEFT JOIN (
        SELECT p2.id,
               COUNT(DISTINCT pl.user_id) AS likeCount,
-              (SELECT COUNT(*) FROM comments c WHERE c.post_id = p2.id) AS commentCount
+              (SELECT COUNT(*) FROM comments c WHERE c.post_id = p2.id AND c.is_deleted = 0 AND c.is_hidden = 0) AS commentCount
        FROM posts p2
        LEFT JOIN post_likes pl ON pl.post_id = p2.id
        GROUP BY p2.id

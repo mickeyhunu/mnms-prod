@@ -40,8 +40,10 @@ function renderPostList(posts, container) {
 
 
 function createMemberProfileHref(nickname) {
+    // 시스템이 대신 표시하는 이름에는 프로필 링크를 걸지 않습니다.
+    const nonProfileDisplayNames = ['익명', '탈퇴한 회원', '알 수 없음', '비공개', '비회원', '운영팀'];
     const normalizedNickname = String(nickname || '').trim();
-    if (!normalizedNickname || normalizedNickname === '익명') return '';
+    if (!normalizedNickname || nonProfileDisplayNames.includes(normalizedNickname)) return '';
 
     return `/@${encodeURIComponent(normalizedNickname)}`;
 }
@@ -101,7 +103,7 @@ function isPostWithin24Hours(createdAt) {
 function createPostCard(post) {
     const user = Auth.getUser();
     const isLoggedIn = !!user;
-    const isAuthor = isLoggedIn && user.id === post.authorId;
+    const isAuthor = isLoggedIn && (Boolean(post.isAuthor) || user.id === post.authorId);
     const isAdminNotice = Boolean(post.isNotice);
     const cardClass = isAdminNotice ? 'post-card admin-notice' : 'post-card';
     const noticeLabel = String(post.noticeType || 'NOTICE').toUpperCase() === 'IMPORTANT' ? '필독' : '공지';
@@ -239,6 +241,7 @@ function getAuthorGradeBadgeMarkup(post = {}) {
 function getOwnContentBadgeMarkup(post) {
     const user = Auth.getUser();
     if (!user) return '';
+    if (post?.isAuthor) return ' <span class="own-content-badge">본인</span>';
 
     const postAuthorId = post?.authorId ?? post?.userId;
     if (!postAuthorId) return '';

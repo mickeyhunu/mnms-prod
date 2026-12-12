@@ -386,6 +386,47 @@ const POST_IMAGE_EXTENSION_BY_MIME_TYPE = {
 // posts.content 컬럼은 TEXT(65,535 bytes)입니다. 이미지가 S3 주소로 치환된 뒤의 크기로 검사합니다.
 const MAX_POST_CONTENT_BYTES = 60000;
 
+const MAX_POST_TITLE_LENGTH = 100;
+const MAX_COMMENT_LENGTH = 2000;
+
+function getCharacterLength(value) {
+  return Array.from(String(value || '')).length;
+}
+
+// 리치 본문은 태그·공백을 걷어낸 글자나 이미지가 있어야 내용이 있는 것으로 봅니다.
+function hasMeaningfulPostContent(content) {
+  const rawContent = String(content || '');
+  if (!isRichPostContent(rawContent)) return rawContent.trim().length > 0;
+  if (/<img\b/i.test(rawContent)) return true;
+  const text = rawContent
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .trim();
+  return text.length > 0;
+}
+
+/** 제목·본문 입력값을 검사하고 앞뒤 공백을 정리한 제목을 돌려줍니다. 문제가 있으면 오류 문구를 돌려줍니다. */
+function validatePostInput(title, content) {
+  const normalizedTitle = String(title ?? '').trim();
+  if (!normalizedTitle || !hasMeaningfulPostContent(content)) {
+    return { error: '제목과 내용을 입력해주세요.' };
+  }
+  if (getCharacterLength(normalizedTitle) > MAX_POST_TITLE_LENGTH) {
+    return { error: `제목은 ${MAX_POST_TITLE_LENGTH}자 이하로 입력해주세요.` };
+  }
+  return { title: normalizedTitle };
+}
+
+function validateCommentContent(content) {
+  const normalizedContent = String(content ?? '').trim();
+  if (!normalizedContent) return { error: '댓글 내용을 입력해주세요.' };
+  if (getCharacterLength(normalizedContent) > MAX_COMMENT_LENGTH) {
+    return { error: `댓글은 ${MAX_COMMENT_LENGTH}자 이하로 입력해주세요.` };
+  }
+  return { content: normalizedContent };
+}
+
 function createHttpError(status, message) {
   const error = new Error(message);
   error.status = status;
@@ -578,7 +619,7 @@ function canBusinessUserCommentOnPost(post, user) {
 }
 
 function canReplyToComment(comment, post, currentUser) {
-  if (!currentUser || comment.isDeleted) {
+  if (!currentUser || comment.isDeleted || comment.isHidden || isHiddenPost(post)) {
     return false;
   }
 
@@ -594,7 +635,7 @@ function canReplyToComment(comment, post, currentUser) {
 }
 
 function canReportComment(comment, post, currentUser) {
-  if (!currentUser || comment.isDeleted || comment.isHidden) {
+  if (!currentUser || comment.isDeleted || comment.isHidden || isHiddenPost(post)) {
     return false;
   }
 
@@ -682,11 +723,45 @@ function formatAnonymousAuthorNickname(nickname, currentUser) {
   return `익명(${trimmedNickname})`;
 }
 
+// 탈퇴 회원은 일반 회원에게 '탈퇴한 회원'으로만 보이고(사진·레벨 제외), 관리자에게만 실제 닉네임을 보여줍니다.
+function resolveWithdrawnAuthorNickname(item, currentUser) {
+  const { withdrawnAuthorNickname, ...rest } = item;
+  if (!withdrawnAuthorNickname) return rest;
+
+  if (isAdminViewer(currentUser)) {
+    rest.authorNickname = withdrawnAuthorNickname;
+  } else {
+    rest.authorProfileImageUrl = '';
+    rest.authorLevel = null;
+  }
+  return rest;
+}
+
+/**
+ * 익명·비밀·삭제 처리로 작성자를 감춘 글/댓글에서 회원 번호를 지웁니다.
+ * 회원 번호가 남아 있으면 공개 프로필의 id와 대조해 작성자를 알아낼 수 있기 때문입니다.
+ * 화면은 isAuthor(본인 여부)와 hasMemberAuthor(회원 작성 여부)로 동작합니다.
+ */
+function concealAuthorIdentity(item, currentUser) {
+  const authorId = item.userId ?? item.user_id ?? item.authorId;
+  const concealed = {
+    ...item,
+    isAuthor: isSameUserId(currentUser?.id, authorId),
+    hasMemberAuthor: authorId != null,
+    userId: null,
+    authorLevel: null,
+    authorProfileImageUrl: ''
+  };
+  delete concealed.user_id;
+  delete concealed.authorId;
+  return concealed;
+}
+
 function sanitizePostForViewer(post, currentUser = null) {
   if (!post) return post;
 
   const normalized = {
-    ...post,
+    ...resolveWithdrawnAuthorNickname(post, currentUser),
     boardType: parseBoardType(post.boardType),
     isNotice: Boolean(post.isNotice),
     isPinned: Boolean(post.isPinned),
@@ -709,19 +784,22 @@ function sanitizePostForViewer(post, currentUser = null) {
     normalized.imageUrl = null;
   }
 
-  if (normalized.boardType === BOARD_TYPES.ANON) {
-    normalized.authorIsBusiness = isAdvertiserAuthor(normalized);
-    if (!normalized.authorIsBusiness && !isAdminAuthor(normalized)) {
-      normalized.authorNickname = formatAnonymousAuthorNickname(normalized.authorNickname, currentUser);
-      normalized.authorProfileImageUrl = '';
-    }
-  } else {
-    normalized.authorIsBusiness = isAdvertiserAuthor(normalized);
+  normalized.authorIsBusiness = isAdvertiserAuthor(normalized);
+  const isAnonymousAuthor = normalized.boardType === BOARD_TYPES.ANON
+    && !normalized.authorIsBusiness
+    && !isAdminAuthor(normalized);
+  if (isAnonymousAuthor) {
+    normalized.authorNickname = formatAnonymousAuthorNickname(normalized.authorNickname, currentUser);
+    normalized.authorProfileImageUrl = '';
   }
 
   const editRestriction = resolvePreBusinessEditRestriction(currentUser, normalized, '게시글');
   normalized.isPreBusinessEditRestricted = editRestriction.isRestricted;
   normalized.preBusinessEditRestrictionMessage = editRestriction.message;
+
+  if (isAnonymousAuthor && !isAdminViewer(currentUser)) {
+    return concealAuthorIdentity(normalized, currentUser);
+  }
 
   return normalized;
 }
@@ -735,6 +813,9 @@ function canViewHiddenPost(post, currentUser) {
   return isAdminViewer(currentUser) || isSameUserId(currentUser?.id, post?.user_id ?? post?.userId);
 }
 
+const HIDDEN_POST_READ_ONLY_MESSAGE = '관리자에 의해 제한된 게시글은 열람만 할 수 있습니다.';
+const HIDDEN_COMMENT_READ_ONLY_MESSAGE = '관리자에 의해 제한된 댓글은 수정하거나 삭제할 수 없습니다.';
+
 function ensurePostAccessible(post, currentUser, res) {
   if (!isHiddenPost(post) || canViewHiddenPost(post, currentUser)) {
     return true;
@@ -746,7 +827,7 @@ function ensurePostAccessible(post, currentUser, res) {
 
 function sanitizeCommentForViewer(comment, post, currentUser) {
   const normalized = {
-    ...comment,
+    ...resolveWithdrawnAuthorNickname(comment, currentUser),
     isSecret: Boolean(comment.isSecret),
     isHidden: Boolean(comment.isHidden),
     isDeleted: Boolean(comment.isDeleted)
@@ -763,38 +844,50 @@ function sanitizeCommentForViewer(comment, post, currentUser) {
 
   normalized.authorIsBusiness = isAdvertiserAuthor(normalized);
 
-  if ((post.board_type === BOARD_TYPES.ANON || post.boardType === BOARD_TYPES.ANON) && !normalized.authorIsBusiness && !isAdminAuthor(normalized)) {
+  const isAnonymousAuthor = (post.board_type === BOARD_TYPES.ANON || post.boardType === BOARD_TYPES.ANON)
+    && !normalized.authorIsBusiness
+    && !isAdminAuthor(normalized);
+  if (isAnonymousAuthor) {
     normalized.authorNickname = formatAnonymousAuthorNickname(normalized.authorNickname, currentUser);
     normalized.authorProfileImageUrl = '';
   }
 
-  if (normalized.isDeleted && !isAdminUser) {
-    return stripSecretThreadMetadata({
-      ...normalized,
-      content: '삭제된 댓글입니다.',
-      authorNickname: '알 수 없음',
-      authorProfileImageUrl: ''
-    });
-  }
-
-  if (normalized.isHidden && !isAdminUser) {
-    return stripSecretThreadMetadata({
-      ...normalized,
-      content: '관리자에 의해 제한된 댓글입니다.',
-      authorProfileImageUrl: ''
-    });
-  }
-
-  if (canViewSecretComment(normalized, post, currentUser)) {
+  if (isAdminUser) {
     return stripSecretThreadMetadata(normalized);
   }
 
-  return stripSecretThreadMetadata({
+  const canViewSecret = canViewSecretComment(normalized, post, currentUser);
+
+  if (normalized.isDeleted) {
+    return stripSecretThreadMetadata(concealAuthorIdentity({
+      ...normalized,
+      content: '삭제된 댓글입니다.',
+      authorNickname: '알 수 없음'
+    }, currentUser));
+  }
+
+  if (normalized.isHidden) {
+    // 비밀댓글이 가려져도 볼 권한이 없는 사람에게는 작성자를 드러내지 않습니다.
+    const hiddenComment = {
+      ...normalized,
+      content: '관리자에 의해 제한된 댓글입니다.',
+      authorProfileImageUrl: ''
+    };
+    if (!canViewSecret) {
+      return stripSecretThreadMetadata(concealAuthorIdentity({ ...hiddenComment, authorNickname: '비공개' }, currentUser));
+    }
+    return stripSecretThreadMetadata(isAnonymousAuthor ? concealAuthorIdentity(hiddenComment, currentUser) : hiddenComment);
+  }
+
+  if (canViewSecret) {
+    return stripSecretThreadMetadata(isAnonymousAuthor ? concealAuthorIdentity(normalized, currentUser) : normalized);
+  }
+
+  return stripSecretThreadMetadata(concealAuthorIdentity({
     ...normalized,
     content: '비밀댓글입니다.',
-    authorNickname: '비공개',
-    authorProfileImageUrl: ''
-  });
+    authorNickname: '비공개'
+  }, currentUser));
 }
 
 async function listPosts(req, res, next) {
@@ -1133,8 +1226,10 @@ async function createPost(req, res, next) {
   try {
     if (!req.user) return res.status(401).json({ message: '인증이 필요합니다.' });
 
-    const { title, content } = req.body;
-    if (!title || !content) return res.status(400).json({ message: '제목과 내용을 입력해주세요.' });
+    const { content } = req.body;
+    const postInput = validatePostInput(req.body.title, content);
+    if (postInput.error) return res.status(400).json({ message: postInput.error });
+    const { title } = postInput;
     const boardType = parseWritableBoardType(req.body);
     if (!boardType) {
       return res.status(400).json({ message: '게시판을 선택해주세요.' });
@@ -1233,6 +1328,9 @@ async function updatePost(req, res, next) {
     if (!req.user || (!isSameUserId(post.user_id, req.user.id) && !isAdminViewer(req.user))) {
       return res.status(403).json({ message: '수정 권한이 없습니다.' });
     }
+    if (isHiddenPost(post) && !isAdminViewer(req.user)) {
+      return res.status(403).json({ message: HIDDEN_POST_READ_ONLY_MESSAGE });
+    }
     if (isSameUserId(post.user_id, req.user.id) && isBusinessUserManagingPreBusinessContent(req.user, post)) {
       return res.status(403).json({ message: getPreBusinessContentRestrictionMessage('게시글', '수정') });
     }
@@ -1265,7 +1363,9 @@ async function updatePost(req, res, next) {
 
     const previousImageUrls = extractImageUrlsFromPost(post);
 
-    const nextTitle = req.body.title ?? post.title;
+    const postInput = validatePostInput(req.body.title ?? post.title, req.body.content ?? post.content);
+    if (postInput.error) return res.status(400).json({ message: postInput.error });
+    const nextTitle = postInput.title;
     const requestedContent = req.body.content ?? post.content;
     if (requestedBoardType === BOARD_TYPES.PIECE) {
       if (!canUsePieceBoard(req.user)) {
@@ -1340,6 +1440,9 @@ async function deletePost(req, res, next) {
     }
     if (!req.user || (!isSameUserId(post.user_id, req.user.id) && !isAdminViewer(req.user))) {
       return res.status(403).json({ message: '삭제 권한이 없습니다.' });
+    }
+    if (isHiddenPost(post) && !isAdminViewer(req.user)) {
+      return res.status(403).json({ message: HIDDEN_POST_READ_ONLY_MESSAGE });
     }
     if (isSameUserId(post.user_id, req.user.id) && isBusinessUserManagingPreBusinessContent(req.user, post)) {
       return res.status(403).json({ message: getPreBusinessContentRestrictionMessage('게시글', '삭제') });
@@ -1433,8 +1536,10 @@ async function createComment(req, res, next) {
       }
     }
 
-    const { content, parentId: rawParentId, isSecret } = req.body;
-    if (!content) return res.status(400).json({ message: '댓글 내용을 입력해주세요.' });
+    const { parentId: rawParentId, isSecret } = req.body;
+    const commentInput = validateCommentContent(req.body.content);
+    if (commentInput.error) return res.status(400).json({ message: commentInput.error });
+    const { content } = commentInput;
 
     const parentId = rawParentId == null ? null : parseId(rawParentId);
     if (rawParentId != null && !parentId) {
@@ -1447,6 +1552,10 @@ async function createComment(req, res, next) {
       parentComment = existingComments.find((comment) => Number(comment.id) === Number(parentId));
       if (!parentComment) {
         return res.status(400).json({ message: '같은 게시글의 댓글에만 답글을 작성할 수 있습니다.' });
+      }
+
+      if (parentComment.isHidden) {
+        return res.status(403).json({ message: '관리자에 의해 제한된 댓글에는 답글을 작성할 수 없습니다.' });
       }
 
       const normalizedParent = {
@@ -1539,12 +1648,19 @@ async function updateComment(req, res, next) {
       return res.status(400).json({ message: '삭제된 댓글은 수정할 수 없습니다.' });
     }
 
-    if (comment.is_hidden) {
-      return res.status(400).json({ message: '관리자에 의해 제한된 댓글은 수정할 수 없습니다.' });
+    if (comment.is_hidden && !isAdminViewer(req.user)) {
+      return res.status(403).json({ message: HIDDEN_COMMENT_READ_ONLY_MESSAGE });
     }
 
-    const content = (req.body.content || '').trim();
-    if (!content) return res.status(400).json({ message: '댓글 내용을 입력해주세요.' });
+    const post = await postModel.findPostById(comment.post_id);
+    if (!post) return res.status(404).json({ message: '게시글을 찾을 수 없습니다.' });
+    if (isHiddenPost(post) && !isAdminViewer(req.user)) {
+      return res.status(403).json({ message: HIDDEN_POST_READ_ONLY_MESSAGE });
+    }
+
+    const commentInput = validateCommentContent(req.body.content);
+    if (commentInput.error) return res.status(400).json({ message: commentInput.error });
+    const { content } = commentInput;
 
     if (String(comment.content || '') !== content) {
       await communityEditLogModel.cleanupExpiredEditLogs();
@@ -1558,7 +1674,6 @@ async function updateComment(req, res, next) {
 
     await postModel.updateComment(commentId, content);
     await syncCommentMentionNotifications(commentId, content, comment.user_id);
-    const post = await postModel.findPostById(comment.post_id);
     const comments = annotateSecretThreadOwnerIds(await postModel.listComments(comment.post_id));
     const visibleComments = comments.map((item) => sanitizeCommentForViewer(item, post, req.user));
     res.json({ success: true, comments: visibleComments });
@@ -1589,13 +1704,22 @@ async function deleteComment(req, res, next) {
       return res.status(400).json({ message: '이미 삭제된 댓글입니다.' });
     }
 
+    if (comment.is_hidden && !isAdminViewer(req.user)) {
+      return res.status(403).json({ message: HIDDEN_COMMENT_READ_ONLY_MESSAGE });
+    }
+
+    const post = await postModel.findPostById(comment.post_id);
+    if (!post) return res.status(404).json({ message: '게시글을 찾을 수 없습니다.' });
+    if (isHiddenPost(post) && !isAdminViewer(req.user)) {
+      return res.status(403).json({ message: HIDDEN_POST_READ_ONLY_MESSAGE });
+    }
+
     if (comment.point_awarded) {
       await revokePointByAction(comment.user_id, 'CREATE_COMMENT');
       await postModel.updateCommentPointAwarded(commentId, false);
     }
 
     await postModel.deleteComment(commentId);
-    const post = await postModel.findPostById(comment.post_id);
     const comments = annotateSecretThreadOwnerIds(await postModel.listComments(comment.post_id));
     const visibleComments = comments.map((item) => sanitizeCommentForViewer(item, post, req.user));
     res.json({ success: true, comments: visibleComments });

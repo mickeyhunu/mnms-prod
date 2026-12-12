@@ -231,7 +231,9 @@ router.get('/stats/dashboard', async (req, res, next) => {
 router.get('/posts', async (req, res, next) => {
   try {
     const { rows, total } = await postModel.listPosts(0, 10000, { boardType: 'ALL', includeDeleted: true });
-    const content = rows.map((post) => revealAnonymousAuthorForAdmin(post));
+    const content = rows.map(({ withdrawnAuthorNickname, ...post }) => revealAnonymousAuthorForAdmin(
+      withdrawnAuthorNickname ? { ...post, authorNickname: withdrawnAuthorNickname } : post
+    ));
     res.json({ content, totalElements: total });
   } catch (error) {
     next(error);
@@ -596,7 +598,8 @@ router.put('/users/:id', async (req, res, next) => {
     const hasLoginRestrictionDays = loginRestrictionDaysRaw !== undefined && loginRestrictionDaysRaw !== null && String(loginRestrictionDaysRaw).trim() !== '';
     const loginRestrictionDays = hasLoginRestrictionDays ? Number(loginRestrictionDaysRaw) : null;
 
-    const nicknameValidation = validateNickname(nickname);
+    // 관리자 계정('운영팀')이나 탈퇴 회원('… (탈퇴 날짜)')도 그대로 저장할 수 있어야 합니다.
+    const nicknameValidation = validateNickname(nickname, { allowReserved: true });
     if (!nicknameValidation.valid) {
       return res.status(400).json({ message: nicknameValidation.message });
     }
