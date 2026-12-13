@@ -117,6 +117,11 @@ function bindTopAdsCarousel(container, totalCount) {
     let pointerDragStartAt = 0;
     let wheelDeltaAccumulator = 0;
     let wheelResetTimerId = null;
+    // 한 번의 휠/트랙패드 제스처에서는 한 칸만 넘깁니다(관성 스크롤로 여러 칸 튀는 현상 방지).
+    let isWheelStepLocked = false;
+    let settleTimerId = null;
+    let indicatorFrameId = null;
+    let lastTargetIndex = null;
 
     const getCurrentIndex = () => {
         const pageWidth = viewport.clientWidth || 1;
@@ -128,34 +133,71 @@ function bindTopAdsCarousel(container, totalCount) {
         indicator.textContent = `${activeIndex + 1}/${totalCount}`;
     };
 
+    const scheduleIndicatorUpdate = () => {
+        if (indicatorFrameId) return;
+        indicatorFrameId = window.requestAnimationFrame(() => {
+            indicatorFrameId = null;
+            updateIndicator();
+        });
+    };
+
+    // 프로그램 이동(smooth scroll) 중에는 scroll-snap을 꺼 둡니다.
+    // snap이 켜진 채로 이동하면 브라우저 snap 보정과 smooth 애니메이션이 서로 당겨 버벅입니다.
+    const finishSettling = () => {
+        if (settleTimerId) {
+            window.clearTimeout(settleTimerId);
+            settleTimerId = null;
+        }
+        viewport.classList.remove('is-settling');
+    };
+
     const moveToIndex = (nextIndex) => {
         const pageWidth = viewport.clientWidth;
         if (!pageWidth) return;
         const clampedIndex = Math.min(totalCount - 1, Math.max(0, nextIndex));
+        const targetLeft = clampedIndex * pageWidth;
+        lastTargetIndex = clampedIndex;
+        if (Math.abs(viewport.scrollLeft - targetLeft) < 1) {
+            finishSettling();
+            scheduleIndicatorUpdate();
+            return;
+        }
+        viewport.classList.add('is-settling');
+        if (settleTimerId) window.clearTimeout(settleTimerId);
+        // scrollend 미지원 브라우저(Safari 등)를 위한 안전장치
+        settleTimerId = window.setTimeout(finishSettling, 900);
         viewport.scrollTo({
-            left: clampedIndex * pageWidth,
+            left: targetLeft,
             behavior: 'smooth'
         });
-        window.requestAnimationFrame(updateIndicator);
+        scheduleIndicatorUpdate();
     };
 
     const moveByStep = (step) => {
-        const current = getCurrentIndex();
+        // 이동 애니메이션 도중이면 화면 중간 위치가 아니라 이미 향하던 칸을 기준으로 계산합니다.
+        const current = viewport.classList.contains('is-settling') && lastTargetIndex !== null
+            ? lastTargetIndex
+            : getCurrentIndex();
         const next = (current + step + totalCount) % totalCount;
         moveToIndex(next);
     };
 
-    viewport.addEventListener('scroll', () => {
-        window.requestAnimationFrame(updateIndicator);
-    }, { passive: true });
+    viewport.addEventListener('scroll', scheduleIndicatorUpdate, { passive: true });
+    viewport.addEventListener('scrollend', () => {
+        if (!isPointerDragging) finishSettling();
+        scheduleIndicatorUpdate();
+    });
 
     updateIndicator();
 
     if (totalCount <= 1) return;
 
     const handlePointerDragStart = (event) => {
-        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        // 터치/펜은 브라우저 기본 스크롤과 scroll-snap에 맡깁니다.
+        // JS 드래그를 같이 걸면 pointercancel 시점에 smooth 이동이 손가락 스크롤과 충돌해 버벅입니다.
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
         event.preventDefault();
+        finishSettling();
         isPointerDragging = true;
         didPointerMove = false;
         pointerDragStartX = event.clientX;
@@ -224,15 +266,17 @@ function bindTopAdsCarousel(container, totalCount) {
 
         wheelResetTimerId = window.setTimeout(() => {
             wheelDeltaAccumulator = 0;
+            isWheelStepLocked = false;
             restartAutoPlay();
-        }, 150);
+        }, 180);
 
-        if (Math.abs(wheelDeltaAccumulator) < threshold) {
+        if (isWheelStepLocked || Math.abs(wheelDeltaAccumulator) < threshold) {
             return;
         }
 
         const direction = wheelDeltaAccumulator > 0 ? 1 : -1;
         wheelDeltaAccumulator = 0;
+        isWheelStepLocked = true;
         moveByStep(direction);
     };
 

@@ -296,6 +296,11 @@
     scroll-behavior: auto;
 }
 
+/* JS가 칸 이동(smooth scroll) 중일 때 snap 보정과 겹쳐 버벅이지 않도록 잠시 snap을 끕니다. */
+.top-ads__viewport.is-settling {
+    scroll-snap-type: none;
+}
+
 .top-ads__track {
     display: flex;
     align-items: stretch;
