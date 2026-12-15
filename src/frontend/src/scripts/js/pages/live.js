@@ -2971,10 +2971,7 @@ function createEntrySummaryLiveCard(rows, titleColumn) {
     const storeName = resolveChoiceStoreName(sortedRows[0] || rows[0] || {}) || getSelectedStoreName();
     const title = storeName ? `${storeName} 엔트리` : '엔트리';
     const isRestricted = isEntryRestrictedView();
-    const chipLabelRows = chunkEntryNames(
-        isRestricted ? entryNames.map(() => '블러') : entryNames,
-        5
-    );
+    const chipLabelRows = chunkEntryNames(entryNames, 5);
     const contentHtml = `
         <div class="entry-live-card">
             <section class="entry-live-card__section entry-live-card__section--count">
@@ -2993,7 +2990,7 @@ function createEntrySummaryLiveCard(rows, titleColumn) {
                     ${chipLabelRows.length
                         ? chipLabelRows.map((row) => `
                             <div class="entry-live-card__chip-row">
-                                ${row.map((name) => `<span class="entry-live-card__chip">${sanitizeHTML(name)}</span>`).join('')}
+                                ${row.map((name) => `<span class="entry-live-card__chip">${renderEntryNameHtml(name, isRestricted)}</span>`).join('')}
                             </div>
                         `).join('')
                         : '<p class="entry-live-card__empty">표시할 엔트리 멤버가 없습니다.</p>'}
@@ -3008,12 +3005,11 @@ function createEntrySummaryLiveCard(rows, titleColumn) {
                 ${rankedEntries.length ? `
                     <ol class="entry-live-card__ranking-list">
                         ${rankedEntries.map((entry, index) => {
-                            const rankingName = isRestricted ? '블러' : entry.name;
                             return `
                             <li class="entry-live-card__ranking-item">
                                 <div class="entry-live-card__ranking-main">
                                     <span class="entry-live-card__ranking-rank">${sanitizeHTML(String(index + 1))}.</span>
-                                    <span class="entry-live-card__ranking-name">${sanitizeHTML(rankingName)}</span>
+                                    <span class="entry-live-card__ranking-name">${renderEntryNameHtml(entry.name, isRestricted)}</span>
                                 </div>
                                 <span class="entry-live-card__ranking-score">합계 ${sanitizeHTML(String(entry.score))}</span>
                             </li>
@@ -3576,6 +3572,28 @@ function buildWaitingMessage({ storeName, storeAddress, storeEmoji, waitInfo, ro
     lines.push('', blurSensitiveLines ? wrapBlurMarker(waitInfoLine) : waitInfoLine, '➖➖➖➖➖➖➖➖➖');
 
     return lines.join('\n');
+}
+
+// TODO: 레벨 달성 회원의 "마지막 한 글자 블러"를 해제하려면 false로 바꾸세요.
+//       false면 레벨 달성 회원에게 이름 전체가 보입니다(레벨 미달은 계속 전체 블러).
+const ENTRY_NAME_LAST_CHAR_BLUR_ENABLED = true;
+
+// 엔트리 이름 표시: 레벨 미달(제한)이면 이름 전체를 가리고,
+// 레벨을 달성해도 마지막 한 글자는 블러합니다. 예) 아롱 → 아 + (롱 블러)
+function renderEntryNameHtml(name, isRestricted = false) {
+    if (isRestricted) {
+        return '<span class="entry-live-card__name-blur">블러</span>';
+    }
+    if (!ENTRY_NAME_LAST_CHAR_BLUR_ENABLED) {
+        return sanitizeHTML(String(name || '').trim());
+    }
+    const chars = Array.from(String(name || '').trim());
+    if (chars.length <= 1) {
+        return `<span class="entry-live-card__name-blur">${sanitizeHTML(chars.join('') || '블러')}</span>`;
+    }
+    const visiblePart = chars.slice(0, -1).join('');
+    const hiddenPart = chars[chars.length - 1];
+    return `${sanitizeHTML(visiblePart)}<span class="entry-live-card__name-blur">${sanitizeHTML(hiddenPart)}</span>`;
 }
 
 function wrapBlurMarker(text) {

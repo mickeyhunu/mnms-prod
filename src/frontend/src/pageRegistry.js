@@ -2339,9 +2339,7 @@ const pageRegistry = {
         <div class="grid-collapse" style="max-height: 1600px; opacity: 1; padding: 5%;">
           <div class="play-tool-grid">
             <div class="card-enter" style="animation-delay: 0ms;">
-              <!-- TODO: LIVE 재오픈 시 아래 원래 링크로 되돌리세요. -->
-              <!-- <a class="play-tool-card" href="/play/live"> -->
-              <a class="play-tool-card" href="/play/live" onclick="event.preventDefault(); window.alert('LIVE는 현재 이용할 수 없습니다.'); return false;">
+              <a class="play-tool-card" href="/play/live">
                 <div class="play-tool-card__content">
                   <span class="play-tool-card__icon">🔴</span>
                   <div class="play-tool-card__text">

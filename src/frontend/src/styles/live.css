@@ -1599,10 +1599,16 @@ body.live-help-open {
     backdrop-filter: blur(10px);
 }
 
-.live-chat-card__message-blur,
-.live-entry-list--entry-blurred .entry-live-card__chips,
-.live-entry-list--entry-blurred .entry-live-card__ranking-name {
+.live-chat-card__message-blur {
     filter: blur(8px);
+    user-select: none;
+    pointer-events: none;
+}
+
+/* 엔트리 목록 이름칩 · 오늘의 인기 멤버 이름: 레벨 미달이면 전체, 달성 후에도 마지막 한 글자는 블러 */
+.entry-live-card__name-blur {
+    display: inline-block;
+    filter: blur(5px);
     user-select: none;
     pointer-events: none;
 }
