@@ -7,5 +7,5 @@ export const BRAND_ASSETS = {
 };
 
 export function createBrandLogoMarkup({ homePath = '/', title = '미드나잇 맨즈' } = {}) {
-  return `<a href="${homePath}" class="logo" aria-label="${title} 홈"><img src="${BRAND_ASSETS.logoPath}" class="logo-image" alt="" /><span class="logo-text">${title}</span></a>`;
+  return `<a href="${homePath}" class="logo" aria-label="${title} 홈"><img src="${BRAND_ASSETS.logoPath}" class="logo-image" alt="${title}" /></a>`;
 }

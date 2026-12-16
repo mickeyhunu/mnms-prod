@@ -35,24 +35,13 @@
 
 .logo-image {
     display: block;
-    width: clamp(60px, 4vw, 44px);
-    height: clamp(60px, 4vw, 44px);
-    border-radius: 10px;
+    /* brand-logo.png 비율 3:1 (2172x724) */
+    height: 60px;
+    width: auto;
+    aspect-ratio: 3 / 1;
+    max-width: 100%;
+    object-fit: contain;
     flex-shrink: 0;
-}
-
-.logo-text {
-    margin-left: 10px;
-    font-size: clamp(18px, 1.7vw, 24px);
-    font-weight: 800;
-    color: gold;
-    letter-spacing: -0.4px;
-    white-space: nowrap;
-      text-shadow:
-    -0.5px -0.5px 0 black,
-     0.5px -0.5px 0 black,
-    -0.5px  0.5px 0 black,
-     0.5px  0.5px 0 black;
 }
 
 .nav,
