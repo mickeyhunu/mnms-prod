@@ -36,7 +36,7 @@
 .logo-image {
     display: block;
     /* brand-logo.png 비율 3:1 (2172x724) */
-    height: 60px;
+    height: 50px;
     width: auto;
     aspect-ratio: 3 / 1;
     max-width: 100%;
