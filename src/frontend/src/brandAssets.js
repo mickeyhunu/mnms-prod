@@ -2,7 +2,8 @@
  * 파일 역할: 브랜드 로고/파비콘 경로와 공통 마크업을 관리하는 파일.
  */
 export const BRAND_ASSETS = {
-  logoPath: '/src/assets/live-avatars/brand-logo.png',
+  // 이미지는 1년 immutable 캐시라서, 로고 파일을 바꾸면 v 값을 올려야 새 이미지가 반영됨
+  logoPath: '/src/assets/live-avatars/brand-logo.png?v=20261217',
   faviconPath: '/src/assets/live-avatars/favicon.png'
 };
 
