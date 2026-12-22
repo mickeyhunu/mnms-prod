@@ -28,6 +28,7 @@ const rankingRoutes = require('./src/backend/routes/rankingRoutes');
 const bamcheatRoutes = require('./src/backend/routes/bamcheatRoutes');
 const wikiRoutes = require('./src/backend/routes/wikiRoutes');
 const posterRoutes = require('./src/backend/routes/posterRoutes');
+const paymentController = require('./src/backend/controllers/paymentController');
 const adminModel = require('./src/backend/models/adminModel');
 const postModel = require('./src/backend/models/postModel');
 const liveModel = require('./src/backend/models/liveModel');
@@ -118,6 +119,7 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 app.all('/kcp/callback', authController.handleKcpCallback);
+app.all('/payapp/return', paymentController.handlePayappReturn);
 
 
 const HIDDEN_SEARCH_KEYWORD = '강남의밤';
@@ -1204,6 +1206,7 @@ app.use('/api/rankings', rankingRoutes);
 app.use('/api/bamcheat', bamcheatRoutes);
 app.use('/api/wiki', wikiRoutes);
 app.use('/api/posters', posterRoutes);
+app.post('/api/payments/payapp/feedback', paymentController.handlePayappFeedback);
 
 app.get('/live', (req, res) => {
   res.redirect(301, '/play/live');

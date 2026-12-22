@@ -1265,7 +1265,7 @@ async function initDatabase() {
       stamp_type ENUM('MEMBER','BUSINESS') NOT NULL DEFAULT 'MEMBER',
       amount INT NOT NULL,
       payment_key VARCHAR(200) NULL UNIQUE,
-      status ENUM('READY','PAID','FAILED') NOT NULL DEFAULT 'READY',
+      status ENUM('READY','WAITING','PAID','FAILED','CANCELED') NOT NULL DEFAULT 'READY',
       failure_code VARCHAR(100) NULL,
       failure_message VARCHAR(500) NULL,
       approved_at DATETIME NULL,
@@ -1274,6 +1274,11 @@ async function initDatabase() {
       INDEX idx_stamp_payment_orders_user_created (user_id, created_at),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    ALTER TABLE stamp_payment_orders
+    MODIFY COLUMN status ENUM('READY','WAITING','PAID','FAILED','CANCELED') NOT NULL DEFAULT 'READY'
   `);
 
   await pool.query(`

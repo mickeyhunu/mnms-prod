@@ -744,10 +744,12 @@ const pageRegistry = {
                         </ul>
                         <a href="/board/terms#stamp-purchase-refund-policy" target="_blank" rel="noopener noreferrer">스탬프 청약철회·환불 정책 전문 보기</a>
                     </div>
-                    <div class="stamp-payment-widget" id="stamp-payment-widget">
-                        <div id="stamp-payment-methods"></div>
-                        <div id="stamp-payment-agreement"></div>
-                        <p class="stamp-payment-widget-status" id="stamp-payment-widget-status" role="status" aria-live="polite"></p>
+                    <div class="stamp-payment-widget">
+                        <div class="stamp-payment-phone hidden" id="stamp-payment-phone-field">
+                            <label for="stamp-payment-phone">휴대폰 번호</label>
+                            <input type="tel" id="stamp-payment-phone" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="01012345678">
+                        </div>
+                        <p class="stamp-payment-widget-status" id="stamp-payment-status" role="status" aria-live="polite"></p>
                     </div>
                 </article>
             </section>

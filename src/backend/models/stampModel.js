@@ -137,55 +137,136 @@ async function createStampPaymentOrder(userId, { planCode, stampType = STAMP_TYP
     [orderId, userId, plan.code, normalizedType, amount]
   );
 
-  return { orderId, amount, orderName: `${plan.name} (${plan.composition})`, plan };
+  return {
+    orderId,
+    amount,
+    supplyPrice: plan.price,
+    vat: amount - plan.price,
+    // 결제창과 매출전표에 표시되는 이름이므로 이모지를 제외한다.
+    goodName: `${plan.name.replace(/[^가-힣A-Za-z0-9 ]/g, '').trim()} - ${plan.composition}`
+  };
 }
 
-async function completeStampPayment(userId, { orderId, paymentKey }) {
-  const pool = getPool();
-  const connection = await pool.getConnection();
+/** 페이앱이 발급한 결제요청번호(mul_no)를 주문에 연결한다. */
+async function attachStampPaymentRequest(orderId, mulNo) {
+  await getPool().query('UPDATE stamp_payment_orders SET payment_key = ? WHERE order_id = ?', [mulNo, orderId]);
+}
+
+async function markStampPaymentOrderFailed(orderId, { code, message } = {}) {
+  await getPool().query(
+    `UPDATE stamp_payment_orders
+        SET status = 'FAILED', failure_code = ?, failure_message = ?
+      WHERE order_id = ? AND status = 'READY'`,
+    [String(code || '').slice(0, 100) || null, String(message || '').slice(0, 500) || null, orderId]
+  );
+}
+
+/**
+ * 검증을 마친 결제통보를 주문에 반영한다. 통보는 여러 번, 순서가 바뀌어 올 수 있으므로
+ * 주문 행을 잠그고 현재 상태에서 허용되는 변경만 한 번 적용한다.
+ */
+async function applyStampPaymentNotification({ event, orderId, mulNo, originalMulNo, price }) {
+  const connection = await getPool().getConnection();
   try {
     await connection.beginTransaction();
     const [orders] = await connection.query(
-      'SELECT * FROM stamp_payment_orders WHERE order_id = ? AND user_id = ? LIMIT 1 FOR UPDATE',
-      [orderId, userId]
+      'SELECT * FROM stamp_payment_orders WHERE order_id = ? LIMIT 1 FOR UPDATE',
+      [orderId]
     );
     const order = orders[0];
     if (!order) {
-      const error = new Error('유효하지 않은 결제 주문입니다.');
-      error.status = 404;
-      throw error;
-    }
-    if (order.status === 'PAID') {
+      // 공통 통보 URL 로 다른 결제 건이 올 수 있고, 재통보로 해결되지 않으므로 기록만 남긴다.
       await connection.commit();
-      return { alreadyCompleted: true, order };
+      return 'UNKNOWN_ORDER';
     }
-    if (order.status !== 'READY') {
-      const error = new Error('처리할 수 없는 결제 주문입니다.');
-      error.status = 409;
+
+    const matchesOrder = Boolean(order.payment_key)
+      && (order.payment_key === mulNo || (event === 'PARTIAL_CANCELED' && order.payment_key === originalMulNo));
+    if (!matchesOrder) {
+      const error = new Error('결제요청번호가 주문과 일치하지 않습니다.');
+      error.status = 400;
       throw error;
     }
 
-    const plan = getStampPurchasePlan(order.plan_code);
-    const reason = `${plan.name} (${plan.composition})`;
-    await connection.query(
-      `INSERT INTO stamp_histories (user_id, stamp_type, action_type, amount, reason, source_label)
-       VALUES (?, ?, 'STAMP_PURCHASE', ?, ?, ?)`,
-      [userId, order.stamp_type, plan.stampCount, reason, orderId]
-    );
-    await connection.query(
-      `UPDATE stamp_payment_orders
-          SET status = 'PAID', payment_key = ?, approved_at = NOW()
-        WHERE id = ?`,
-      [paymentKey, order.id]
-    );
+    const result = await applyStampPaymentEvent(connection, order, { event, mulNo, price });
     await connection.commit();
-    return { alreadyCompleted: false, order: { ...order, status: 'PAID', payment_key: paymentKey }, plan };
+    return result;
   } catch (error) {
     await connection.rollback();
     throw error;
   } finally {
     connection.release();
   }
+}
+
+async function applyStampPaymentEvent(connection, order, { event, mulNo, price }) {
+  const isUnpaid = ['READY', 'WAITING', 'FAILED'].includes(order.status);
+
+  if (event === 'PAID') {
+    if (!isUnpaid) return 'IGNORED';
+    if (price !== Number(order.amount)) {
+      const error = new Error('결제 금액이 주문 금액과 일치하지 않습니다.');
+      error.status = 400;
+      throw error;
+    }
+
+    const plan = getStampPurchasePlan(order.plan_code);
+    await connection.query(
+      `INSERT INTO stamp_histories (user_id, stamp_type, action_type, amount, reason, source_label)
+       VALUES (?, ?, 'STAMP_PURCHASE', ?, ?, ?)`,
+      [order.user_id, order.stamp_type, plan.stampCount, `${plan.name} (${plan.composition})`, order.order_id]
+    );
+    await connection.query(
+      `UPDATE stamp_payment_orders
+          SET status = 'PAID', approved_at = NOW(), failure_code = NULL, failure_message = NULL
+        WHERE id = ?`,
+      [order.id]
+    );
+    return 'PAID';
+  }
+
+  if (event === 'WAITING') {
+    if (order.status !== 'READY') return 'IGNORED';
+    await connection.query("UPDATE stamp_payment_orders SET status = 'WAITING' WHERE id = ?", [order.id]);
+    return 'WAITING';
+  }
+
+  if (event === 'REQUEST_CANCELED') {
+    if (!['READY', 'WAITING'].includes(order.status)) return 'IGNORED';
+    await connection.query(
+      "UPDATE stamp_payment_orders SET status = 'FAILED', failure_code = 'REQUEST_CANCELED' WHERE id = ?",
+      [order.id]
+    );
+    return 'REQUEST_CANCELED';
+  }
+
+  if (event === 'APPROVAL_CANCELED') {
+    if (order.status === 'CANCELED') return 'IGNORED';
+    if (order.status === 'PAID') {
+      const [purchases] = await connection.query(
+        `SELECT amount, reason FROM stamp_histories
+          WHERE user_id = ? AND source_label = ? AND action_type = 'STAMP_PURCHASE' LIMIT 1`,
+        [order.user_id, order.order_id]
+      );
+      if (purchases[0]) {
+        // 이미 사용한 스탬프가 있으면 합계가 음수가 되고, 이후 적립분에서 상계된다.
+        await connection.query(
+          `INSERT INTO stamp_histories (user_id, stamp_type, action_type, amount, reason, source_label)
+           VALUES (?, ?, 'STAMP_PURCHASE_CANCEL', ?, ?, ?)`,
+          [order.user_id, order.stamp_type, -Number(purchases[0].amount), purchases[0].reason, order.order_id]
+        );
+      }
+    }
+    await connection.query("UPDATE stamp_payment_orders SET status = 'CANCELED' WHERE id = ?", [order.id]);
+    return 'CANCELED';
+  }
+
+  // 부분취소는 회수할 스탬프 수를 자동으로 정할 수 없어 관리자가 확인하도록 기록만 남긴다.
+  await connection.query(
+    "UPDATE stamp_payment_orders SET failure_code = 'PARTIAL_CANCELED', failure_message = ? WHERE id = ?",
+    [`부분취소 확인 필요: 결제요청번호 ${mulNo}, 금액 ${price}`.slice(0, 500), order.id]
+  );
+  return 'PARTIAL_CANCELED_NEEDS_REVIEW';
 }
 
 async function getStampPaymentOrder(userId, orderId) {
@@ -357,7 +438,9 @@ module.exports = {
   createStampPurchase,
   createStampPaymentOrder,
   getStampPaymentOrder,
-  completeStampPayment,
+  attachStampPaymentRequest,
+  markStampPaymentOrderFailed,
+  applyStampPaymentNotification,
   getUserStampBalance,
   getUserStampHistories,
   getUserStampPaymentHistories,

@@ -1454,6 +1454,23 @@
     min-height: 48px;
 }
 
+.stamp-payment-phone label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.stamp-payment-phone input {
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    font-size: 16px;
+    box-sizing: border-box;
+}
+
 .stamp-payment-widget-status {
     margin: 8px 0 0;
     color: var(--text-secondary, #6b7280);

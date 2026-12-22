@@ -22,8 +22,8 @@ const {
 } = require('../models/userModel');
 const { resolveMemberLevel, resolveAdvertiserAdDayLevel, MEMBER_LEVELS, ADVERTISER_AD_DAY_LEVELS } = require('../utils/memberLevel');
 const { POINT_RULES } = require('../models/pointModel');
-const { STAMP_TYPES, createStampPaymentOrder, getStampPaymentOrder, completeStampPayment, getUserStampBalance, getUserStampHistories, getUserStampPaymentHistories } = require('../models/stampModel');
-const { getTossPaymentConfig, confirmTossPayment } = require('../utils/tossPayments');
+const { STAMP_TYPES, createStampPaymentOrder, getStampPaymentOrder, attachStampPaymentRequest, markStampPaymentOrderFailed, getUserStampBalance, getUserStampHistories, getUserStampPaymentHistories } = require('../models/stampModel');
+const { getPayappConfig, normalizeMobilePhone, requestPayappPayment } = require('../utils/payapp');
 const { createStampEventRequest, listOwnerStampEventRequests, countOwnerPendingStampEventRequests, reviewStampEventRequest } = require('../models/stampEventRequestModel');
 const supportModel = require('../models/supportModel');
 const adminModel = require('../models/adminModel');
@@ -1182,47 +1182,37 @@ async function purchaseMyStamps(req, res, next) {
   try {
     const planCode = String(req.body?.planCode || '').trim();
     const stampType = resolveUserStampType(req.user);
-    const { clientKey } = getTossPaymentConfig();
+    getPayappConfig();
+
+    const phone = normalizeMobilePhone(req.body?.phone) || normalizeMobilePhone(req.user.phone);
+    if (!phone) {
+      return res.status(400).json({
+        reasonCode: 'PHONE_REQUIRED',
+        message: '결제에 사용할 휴대폰 번호를 정확히 입력해주세요.'
+      });
+    }
+
     const order = await createStampPaymentOrder(req.user.id, { planCode, stampType });
-    res.status(201).json({
-      success: true,
-      clientKey,
-      customerKey: `USER-${req.user.id}`,
-      orderId: order.orderId,
-      orderName: order.orderName,
-      amount: order.amount,
-      customerName: req.user.name || req.user.nickname || ''
-    });
+    try {
+      const { mulNo, payUrl } = await requestPayappPayment({ ...order, phone });
+      // 통보 검증에 필요하므로 결제창 주소를 내려주기 전에 저장한다.
+      await attachStampPaymentRequest(order.orderId, mulNo);
+      return res.status(201).json({ success: true, orderId: order.orderId, payUrl });
+    } catch (error) {
+      await markStampPaymentOrderFailed(order.orderId, { code: error.code, message: error.message });
+      throw error;
+    }
   } catch (error) {
     next(error);
   }
 }
 
-async function confirmMyStampPayment(req, res, next) {
+async function myStampPaymentStatus(req, res, next) {
   try {
-    const orderId = String(req.body?.orderId || '').trim();
-    const paymentKey = String(req.body?.paymentKey || '').trim();
-    const requestedAmount = Number(req.body?.amount);
-    const order = await getStampPaymentOrder(req.user.id, orderId);
-    if (!order || !paymentKey || !Number.isInteger(requestedAmount) || requestedAmount !== Number(order.amount)) {
-      return res.status(400).json({ message: '결제 정보가 주문 내용과 일치하지 않습니다.' });
-    }
-    if (order.status === 'PAID' && order.payment_key !== paymentKey) {
-      return res.status(409).json({ message: '이미 다른 결제 정보로 완료된 주문입니다.' });
-    }
-
-    if (order.status !== 'PAID') {
-      const payment = await confirmTossPayment({ paymentKey, orderId, amount: Number(order.amount) });
-      if (payment.method !== '가상계좌') {
-        const error = new Error('가상계좌 결제만 이용할 수 있습니다.');
-        error.status = 400;
-        error.code = 'UNSUPPORTED_PAYMENT_METHOD';
-        throw error;
-      }
-    }
-    const completed = await completeStampPayment(req.user.id, { orderId, paymentKey });
+    const order = await getStampPaymentOrder(req.user.id, String(req.params.orderId || '').trim());
+    if (!order) return res.status(404).json({ message: '주문을 찾을 수 없습니다.' });
     const totalStamps = await getUserStampBalance(req.user.id, order.stamp_type);
-    res.json({ success: true, alreadyCompleted: completed.alreadyCompleted, totalStamps });
+    res.json({ success: true, status: order.status, totalStamps });
   } catch (error) {
     next(error);
   }
@@ -2092,7 +2082,7 @@ module.exports = {
   myStampHistories,
   myStampPaymentHistories,
   purchaseMyStamps,
-  confirmMyStampPayment,
+  myStampPaymentStatus,
   myActivity,
   myLiveAccessStatus,
   myNotifications,

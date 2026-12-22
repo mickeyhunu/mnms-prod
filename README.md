@@ -188,11 +188,18 @@ aws s3api create-bucket \
 - `KCP_ENC_KEY`와 KCP 제공 암복호화 라이브러리는 프론트엔드/레포에 직접 넣지 말고, 서버의 외부 안전 경로(예: `/etc/mnms/kcp/`)에 저장하세요.
 - 경로가 필요하면 `.env.local` 같은 로컬 전용 환경 파일을 통해 주입하세요.
 
-## Toss Payments 결제창 연동 설정
+## 페이앱(PayApp) 결제 연동 설정
 
-스탬프 구매는 Toss Payments SDK v2와 API 개별 연동 키로 **가상계좌 결제창만** 열고, 결제 완료 후 서버에서 결제수단을 다시 확인한 뒤 승인된 건에만 스탬프를 지급합니다. 카드·간편결제 등 다른 결제수단은 허용하지 않습니다. 결제위젯 계약 및 키 발급 전에도 사용할 수 있는 방식입니다.
+스탬프 구매는 페이앱 REST API로 결제를 요청하고 페이앱 결제창으로 이동합니다. 스탬프는 페이앱 서버가 보내는 **결제통보에서 결제완료(`pay_state=4`)가 확인된 경우에만** 지급하며, 승인취소 통보(`9`, `64`)를 받으면 회수합니다. 결제수단은 페이앱 판매자 설정에서 승인된 수단이 모두 표시됩니다.
 
-- `TOSS_PAYMENTS_CLIENT_KEY`: API 개별 연동 클라이언트 키 (브라우저 SDK 초기화용, `test_ck_` 또는 `live_ck_` 형식)
-- `TOSS_PAYMENTS_SECRET_KEY`: API 개별 연동 시크릿 키 (서버 승인 API 전용, `test_sk_` 또는 `live_sk_` 형식)
+판매자 관리 사이트의 **설정 > 연동 정보** 값을 서버 환경변수로 설정합니다. 네 값이 모두 있어야 결제가 열립니다.
 
-결제위젯 연동 키(`test_gck_`/`live_gck_`, `test_gsk_`/`live_gsk_`)가 아니라 API 개별 연동 키를 설정해야 합니다. 테스트 중에는 Toss Payments 개발자센터의 테스트 키를 사용하고, 운영 배포 시 운영 키로 교체하세요. 두 키의 `test`/`live` 환경은 서로 같아야 하며, 시크릿 키는 프론트엔드 코드나 `PUBLIC_` 환경변수에 넣지 마세요. 환경변수를 변경한 뒤에는 Node 서버 프로세스를 재시작해야 합니다.
+- `PAYAPP_USER_ID`: 판매자 아이디
+- `PAYAPP_LINK_KEY`: 연동 KEY
+- `PAYAPP_LINK_VALUE`: 연동 VALUE
+- `PAYAPP_REQUEST_KEY`: 결제 KEY (통보 해시 검증용)
+- `SITE_ORIGIN`: 결제통보와 복귀 주소에 사용할 외부 접속 가능 주소 (기본값 `https://nightmens.com`)
+
+페이앱 서버가 `POST {SITE_ORIGIN}/api/payments/payapp/feedback`에 접속할 수 있어야 하며, 이 주소는 다른 주소로 리다이렉트되면 안 됩니다. 키는 프론트엔드 코드, 저장소, `PUBLIC_` 환경변수에 넣지 마세요. 환경변수를 변경한 뒤에는 Node 서버 프로세스를 재시작해야 합니다.
+
+부분취소 통보(`70`, `71`)는 스탬프를 자동으로 회수하지 않고 `stamp_payment_orders.failure_code = 'PARTIAL_CANCELED'`로 기록하므로 관리자가 확인 후 수동 차감해야 합니다.
