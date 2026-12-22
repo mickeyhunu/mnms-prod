@@ -38,16 +38,19 @@ const STAMP_PURCHASE_PLANS = {
     paidCount: 30,
     price: 600000
   },
-  // 실결제 연동 확인용으로 지정한 회원만 구매할 수 있다. 부가세 91원을 더해 페이앱 최소 결제금액인 1,000원이 된다.
+  // 연동 확인에 쓰고 판매를 끝낸 상품. 이미 결제한 주문의 조회·취소·환불에 필요해 정보만 남긴다.
   test: {
     name: '🧪 결제 테스트',
     composition: '스탬프 1개',
     stampCount: 1,
     paidCount: 1,
     price: 909,
-    allowedUserIds: [50]
+    isRetired: true
   }
 };
+
+// 가상계좌 환불 시 결제 수수료와 이체 비용으로 공제하는 금액. 바꾸면 화면과 약관 문구도 함께 고친다.
+const STAMP_REFUND_FEE = 500;
 
 const STAMP_ACTION_LABELS = {
   STAMP_PURCHASE: '스탬프 구매',
@@ -87,58 +90,10 @@ function getStampPurchasePlan(planCode) {
   };
 }
 
-
-async function createStampPurchase(userId, { planCode, stampType = STAMP_TYPES.MEMBER } = {}) {
-  const pool = getPool();
-  const plan = getStampPurchasePlan(planCode);
-
-  if (!plan) {
-    const error = new Error('구매할 스탬프 상품을 선택해주세요.');
-    error.status = 400;
-    throw error;
-  }
-
-  const normalizedType = normalizeStampType(stampType);
-  const vat = Math.round(plan.price * 0.1);
-  const totalPrice = plan.price + vat;
-  const orderId = `STAMP-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-  const reason = `${plan.name} (${plan.composition})`;
-
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const [result] = await connection.query(
-      `INSERT INTO stamp_histories (user_id, stamp_type, action_type, amount, reason, source_label)
-       VALUES (?, ?, 'STAMP_PURCHASE', ?, ?, ?)`,
-      [userId, normalizedType, plan.stampCount, reason, orderId]
-    );
-    await connection.commit();
-
-    return {
-      id: Number(result.insertId),
-      orderId,
-      planCode: plan.code,
-      planName: plan.name,
-      composition: plan.composition,
-      stampCount: plan.stampCount,
-      supplyPrice: plan.price,
-      vat,
-      totalPrice,
-      stampType: normalizedType,
-      status: '결제완료'
-    };
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
-
 async function createStampPaymentOrder(userId, { planCode, stampType = STAMP_TYPES.MEMBER } = {}) {
   const pool = getPool();
   const plan = getStampPurchasePlan(planCode);
-  if (!plan || (plan.allowedUserIds && !plan.allowedUserIds.includes(Number(userId)))) {
+  if (!plan || plan.isRetired) {
     const error = new Error('구매할 스탬프 상품을 선택해주세요.');
     error.status = 400;
     throw error;
@@ -148,9 +103,9 @@ async function createStampPaymentOrder(userId, { planCode, stampType = STAMP_TYP
   const amount = plan.price + Math.round(plan.price * 0.1);
   const orderId = `STAMP-${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   await pool.query(
-    `INSERT INTO stamp_payment_orders (order_id, user_id, plan_code, stamp_type, amount)
-     VALUES (?, ?, ?, ?, ?)`,
-    [orderId, userId, plan.code, normalizedType, amount]
+    `INSERT INTO stamp_payment_orders (order_id, user_id, plan_code, stamp_type, amount, refund_fee)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [orderId, userId, plan.code, normalizedType, amount, STAMP_REFUND_FEE]
   );
 
   return {
@@ -313,6 +268,19 @@ async function applyStampPaymentEvent(connection, order, { event, mulNo, price, 
 
   if (event === 'APPROVAL_CANCELED') {
     if (order.status === 'CANCELED') return 'IGNORED';
+    // 입금 전 주문도 승인취소로 통보될 수 있다. 늦게 온 완료 통보로 지급되지 않도록 CANCELED 로 닫고 사유를 남긴다.
+    if (isUnpaid) {
+      await connection.query(
+        `UPDATE stamp_payment_orders
+            -- MySQL 은 SET 을 앞에서부터 적용하므로 status 를 마지막에 바꾼다.
+            SET failure_message = IF(status = 'FAILED', failure_message, '페이앱에서 취소'),
+                failure_code = IF(status = 'FAILED', failure_code, 'REQUEST_CANCELED'),
+                status = 'CANCELED'
+          WHERE id = ?`,
+        [order.id]
+      );
+      return 'CANCELED';
+    }
     // 회원 취소나 환불 신청으로 이미 회수한 수량을 빼고, 이 주문에서 남은 지급분만 회수한다.
     const [grants] = await connection.query(
       'SELECT COALESCE(SUM(amount), 0) AS granted FROM stamp_histories WHERE user_id = ? AND source_label = ?',
@@ -368,7 +336,7 @@ async function listExpiredWaitingStampPayments({ limit = 20 } = {}) {
   return rows;
 }
 
-/** 미입금 주문을 닫는다. 그사이 입금됐다면 바꾸지 않고 현재 상태를 돌려준다. */
+/** 미입금 주문을 닫고 성공 여부를 돌려준다. 그사이 입금됐다면 바꾸지 않는다. */
 async function closeUnpaidStampPayment(orderId, { code, message, notify = false }) {
   const connection = await getPool().getConnection();
   try {
@@ -377,11 +345,11 @@ async function closeUnpaidStampPayment(orderId, { code, message, notify = false 
     const order = rows[0];
     // 페이앱의 요청취소 통보가 먼저 도착한 경우에도 취소 사유를 남긴다.
     const isClosable = order?.status === 'WAITING'
-      || (order?.status === 'FAILED' && order.failure_code === 'REQUEST_CANCELED');
+      || (['FAILED', 'CANCELED'].includes(order?.status) && order.failure_code === 'REQUEST_CANCELED');
     if (isClosable) {
       await connection.query(
-        "UPDATE stamp_payment_orders SET status = 'FAILED', failure_code = ?, failure_message = ? WHERE id = ?",
-        [code, message.slice(0, 500), order.id]
+        'UPDATE stamp_payment_orders SET status = ?, failure_code = ?, failure_message = ? WHERE id = ?',
+        [order.status === 'CANCELED' ? 'CANCELED' : 'FAILED', code, message.slice(0, 500), order.id]
       );
       if (notify) {
         await notifyStampBuyer(
@@ -391,7 +359,7 @@ async function closeUnpaidStampPayment(orderId, { code, message, notify = false 
       }
     }
     await connection.commit();
-    return isClosable ? 'FAILED' : order?.status;
+    return isClosable;
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -408,7 +376,7 @@ async function getUserUnpaidStampPayments(userId, stampType, { limit = 20 } = {}
             status, failure_code AS failureCode, created_at AS createdAt
        FROM stamp_payment_orders
       WHERE user_id = ? AND stamp_type = ?
-        AND (status = 'WAITING' OR (status = 'FAILED' AND pay_type IS NOT NULL AND failure_code IN (?)))
+        AND (status = 'WAITING' OR (status IN ('FAILED', 'CANCELED') AND approved_at IS NULL AND pay_type IS NOT NULL AND failure_code IN (?)))
       ORDER BY id DESC
       LIMIT ?`,
     [userId, normalizeStampType(stampType), Object.keys(UNPAID_CANCEL_REASONS), limit]
@@ -582,7 +550,6 @@ module.exports = {
   STAMP_PURCHASE_PLANS,
   STAMP_ACTION_LABELS,
   getStampPurchasePlan,
-  createStampPurchase,
   createStampPaymentOrder,
   getStampPaymentOrder,
   attachStampPaymentRequest,

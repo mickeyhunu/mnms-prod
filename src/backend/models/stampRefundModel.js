@@ -10,6 +10,7 @@ const { PAY_TYPE, PAY_TYPE_LABELS } = require('../utils/payapp');
 const { encryptField, decryptField } = require('../utils/fieldCipher');
 
 const REFUND_WINDOW_DAYS = 7;
+const REFUND_TRANSFER_DELAY_DAYS = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
@@ -25,6 +26,12 @@ const toKstDay = (value) => Math.floor((new Date(value).getTime() + KST_OFFSET_M
 /** 결제일 다음 날부터 7일째 되는 날의 자정(한국시간)까지 신청할 수 있다. */
 function isWithinRefundWindow(approvedAt, now = Date.now()) {
   return Boolean(approvedAt) && toKstDay(now) - toKstDay(approvedAt) <= REFUND_WINDOW_DAYS;
+}
+
+/** 계좌이체 환불은 결제일부터 3일째 되는 날 0시(한국시간)부터 보낸다. 공제 정책 이전 주문에는 적용하지 않는다. */
+function getTransferAvailableAt(refundFee, approvedAt) {
+  if (!Number(refundFee) || !approvedAt) return null;
+  return new Date((toKstDay(approvedAt) + REFUND_TRANSFER_DELAY_DAYS) * DAY_MS - KST_OFFSET_MS);
 }
 
 /**
@@ -79,25 +86,24 @@ function calculateRemainingByOrder(rows) {
   return new Map(lots.filter((lot) => lot.label).map((lot) => [lot.label, lot]));
 }
 
-/** 약관 기준: 유상 스탬프부터 사용한 것으로 보고 남은 유상 비율만큼 환불한다. */
-function calculateRefundQuote(order, lot) {
+/** 약관 기준: 유상 스탬프부터 사용한 것으로 보고 남은 유상 비율에서 공제액을 뺀 금액을 환불한다. */
+function calculateRefundQuote(order, lot, fee) {
   const plan = getStampPurchasePlan(order.plan_code);
   const granted = Number(lot?.size || 0);
   const remaining = Number(lot?.remaining || 0);
   const used = granted - remaining;
   const paidCount = plan.paidCount;
   const remainingPaid = Math.max(0, paidCount - used);
-  return {
-    granted,
-    remaining,
-    used,
-    refundAmount: granted ? Math.floor((Number(order.amount) * remainingPaid) / paidCount) : 0
-  };
+  const grossAmount = granted ? Math.floor((Number(order.amount) * remainingPaid) / paidCount) : 0;
+  const feeAmount = Math.min(fee, grossAmount);
+  return { granted, remaining, used, feeAmount, refundAmount: grossAmount - feeAmount };
 }
 
 function describeRefundOptions(order, lot) {
-  const quote = calculateRefundQuote(order, lot);
   const payType = order.pay_type == null ? null : Number(order.pay_type);
+  const needsRefundAccount = payType === null || payType === PAY_TYPE.VIRTUAL_ACCOUNT;
+  const fee = needsRefundAccount ? Number(order.refund_fee || 0) : 0;
+  const quote = calculateRefundQuote(order, lot, fee);
   const isOpen = order.status === 'PAID' && isWithinRefundWindow(order.approved_at) && quote.refundAmount > 0;
   // 가상계좌는 페이앱에서 취소할 수 없고, 일부 사용한 건은 금액 확인이 필요해 신청으로 받는다.
   const canCancel = isOpen && quote.used === 0 && payType !== PAY_TYPE.VIRTUAL_ACCOUNT;
@@ -105,7 +111,8 @@ function describeRefundOptions(order, lot) {
     ...quote,
     canCancel,
     canRequestRefund: isOpen,
-    needsRefundAccount: payType === null || payType === PAY_TYPE.VIRTUAL_ACCOUNT
+    needsRefundAccount,
+    transferAvailableAt: getTransferAvailableAt(fee, order.approved_at)
   };
 }
 
@@ -228,22 +235,27 @@ async function createStampRefundRequest(userId, orderId, payload) {
     await insertStampHistory(connection, order, 'STAMP_REFUND', -options.remaining);
     await connection.query(
       `INSERT INTO stamp_refund_requests
-         (order_id, user_id, reason, bank_name, account_number_encrypted, account_number_last4, account_holder, stamp_count, refund_amount)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (order_id, user_id, reason, bank_name, account_number_encrypted, account_number_last4, account_holder, stamp_count, refund_amount, fee_amount)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         order.order_id, userId, request.reason, request.bankName || null,
         request.accountNumber ? encryptField(request.accountNumber) : null,
         request.accountNumber ? request.accountNumber.slice(-4) : null,
-        request.accountHolder || null, options.remaining, options.refundAmount
+        request.accountHolder || null, options.remaining, options.refundAmount, options.feeAmount
       ]
     );
     await setOrderStatus(connection, order, 'REFUND_REQUESTED');
-    return { refundAmount: options.refundAmount, stampCount: options.remaining };
+    return {
+      refundAmount: options.refundAmount,
+      feeAmount: options.feeAmount,
+      stampCount: options.remaining,
+      transferAvailableAt: options.transferAvailableAt
+    };
   });
 }
 
-/** 관리자가 환불 신청을 완료하거나 거절한다. 처리한 뒤에는 계좌번호 원문을 지운다. */
-async function processStampRefundRequest(requestId, { approved, note, adminUserId }) {
+/** 관리자가 환불 신청을 완료하거나 거절한다. waiveFee 이면 회사 사유로 보고 공제 없이 환불한 것으로 기록한다. 처리한 뒤에는 계좌번호 원문을 지운다. */
+async function processStampRefundRequest(requestId, { approved, note, adminUserId, waiveFee = false }) {
   return withTransaction(async (connection) => {
     const [found] = await connection.query('SELECT order_id FROM stamp_refund_requests WHERE id = ?', [requestId]);
     const order = found[0] ? await lockOrder(connection, found[0].order_id) : null;
@@ -254,18 +266,23 @@ async function processStampRefundRequest(requestId, { approved, note, adminUserI
       throw createError('이미 처리된 환불 신청입니다.', 409);
     }
 
+    const waivedAmount = approved && waiveFee ? Number(request.fee_amount) : 0;
+    const refundAmount = Number(request.refund_amount) + waivedAmount;
+    const feeAmount = Number(request.fee_amount) - waivedAmount;
     if (!approved) await insertStampHistory(connection, order, 'STAMP_REFUND_RESTORE', Number(request.stamp_count));
     await setOrderStatus(connection, order, approved ? 'REFUNDED' : 'PAID');
     await connection.query(
       `UPDATE stamp_refund_requests
-          SET status = ?, admin_note = ?, processed_by = ?, processed_at = NOW(), account_number_encrypted = NULL
+          SET status = ?, admin_note = ?, processed_by = ?, processed_at = NOW(), account_number_encrypted = NULL,
+              refund_amount = ?, fee_amount = ?
         WHERE id = ?`,
-      [approved ? 'COMPLETED' : 'REJECTED', note || null, adminUserId, requestId]
+      [approved ? 'COMPLETED' : 'REJECTED', note || null, adminUserId, refundAmount, feeAmount, requestId]
     );
     return {
       userId: Number(order.user_id),
       orderId: order.order_id,
-      refundAmount: Number(request.refund_amount),
+      refundAmount,
+      feeAmount,
       stampCount: Number(request.stamp_count)
     };
   });
@@ -306,6 +323,7 @@ async function listStampPaymentsForAdmin({ status = '', includeAccount = false, 
             r.id AS refundId, r.status AS refundStatus, r.reason AS refundReason, r.bank_name AS bankName,
             r.account_number_encrypted AS accountEncrypted, r.account_number_last4 AS accountLast4,
             r.account_holder AS accountHolder, r.stamp_count AS refundStampCount, r.refund_amount AS refundAmount,
+            r.fee_amount AS refundFee, o.refund_fee AS orderRefundFee,
             r.admin_note AS adminNote, r.created_at AS refundRequestedAt, r.processed_at AS refundProcessedAt
        FROM stamp_payment_orders o
        JOIN users u ON u.id = o.user_id
@@ -317,7 +335,7 @@ async function listStampPaymentsForAdmin({ status = '', includeAccount = false, 
     status ? [status, limit] : [limit]
   );
 
-  return rows.map(({ accountEncrypted, accountLast4, ...row }) => {
+  return rows.map(({ accountEncrypted, accountLast4, orderRefundFee, ...row }) => {
     const plan = getStampPurchasePlan(row.planCode);
     const accountNumber = includeAccount ? decryptField(accountEncrypted) : '';
     return {
@@ -325,6 +343,7 @@ async function listStampPaymentsForAdmin({ status = '', includeAccount = false, 
       planName: plan ? `${plan.name} (${plan.composition})` : row.planCode,
       stampCount: plan?.stampCount || 0,
       payTypeLabel: PAY_TYPE_LABELS[row.payType] || '',
+      transferAvailableAt: getTransferAvailableAt(orderRefundFee, row.approvedAt),
       accountNumber: accountNumber || (accountLast4 ? `****${accountLast4}` : '')
     };
   });

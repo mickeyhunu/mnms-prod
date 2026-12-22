@@ -1270,11 +1270,11 @@ async function cancelMyUnpaidStampPayment(req, res, next) {
       else return res.status(502).json({ message: '결제사의 응답을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
     }
 
-    const status = await closeUnpaidStampPayment(orderId, {
+    const isClosed = await closeUnpaidStampPayment(orderId, {
       code: 'UNPAID_CANCELED',
       message: rejectedReason ? `회원 주문취소 (페이앱 취소 거절: ${rejectedReason})` : '회원 주문취소'
     });
-    if (status !== 'FAILED') return res.status(409).json({ message: '입금이 먼저 확인되어 취소하지 않았습니다. 결제 내역을 확인해주세요.' });
+    if (!isClosed) return res.status(409).json({ message: '입금이 먼저 확인되어 취소하지 않았습니다. 결제 내역을 확인해주세요.' });
     return res.json({ success: true, message: '주문을 취소했습니다. 안내된 계좌로 입금하지 마세요.' });
   } catch (error) {
     return next(error);

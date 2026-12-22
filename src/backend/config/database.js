@@ -1286,6 +1286,8 @@ async function initDatabase() {
   await ensureColumn(pool, 'stamp_payment_orders', 'vbank_account', 'ALTER TABLE stamp_payment_orders ADD COLUMN vbank_account VARCHAR(50) NULL AFTER vbank_name');
   await ensureColumn(pool, 'stamp_payment_orders', 'vbank_holder', 'ALTER TABLE stamp_payment_orders ADD COLUMN vbank_holder VARCHAR(100) NULL AFTER vbank_account');
   await ensureColumn(pool, 'stamp_payment_orders', 'vbank_expires_at', 'ALTER TABLE stamp_payment_orders ADD COLUMN vbank_expires_at TIMESTAMP NULL AFTER vbank_holder');
+  // 주문할 때 안내한 환불 공제액. 공제 정책 이전에 만든 주문은 0원으로 남는다.
+  await ensureColumn(pool, 'stamp_payment_orders', 'refund_fee', 'ALTER TABLE stamp_payment_orders ADD COLUMN refund_fee INT NOT NULL DEFAULT 0 AFTER amount');
   // 입금 기한이 없던 때 발급된 대기 주문에도 지금부터 3일의 기한을 준다.
   await pool.query(`
     UPDATE stamp_payment_orders
@@ -1314,6 +1316,7 @@ async function initDatabase() {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await ensureColumn(pool, 'stamp_refund_requests', 'fee_amount', 'ALTER TABLE stamp_refund_requests ADD COLUMN fee_amount INT NOT NULL DEFAULT 0 AFTER refund_amount');
 
   await pool.query(`
     ALTER TABLE stamp_histories

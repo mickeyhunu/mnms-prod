@@ -2956,6 +2956,8 @@ function renderStampRefundInfo(item) {
     const lines = [];
     if (item.refundId) {
         lines.push(`<strong>${STAMP_REFUND_STATUS_LABELS[item.refundStatus] || sanitizeHTML(item.refundStatus)}</strong> · ${Number(item.refundAmount).toLocaleString('ko-KR')}원 · 스탬프 ${Number(item.refundStampCount)}개`);
+        if (item.refundFee) lines.push(`수수료 ${Number(item.refundFee).toLocaleString('ko-KR')}원 공제 후 금액`);
+        if (item.refundStatus === 'REQUESTED' && item.transferAvailableAt) lines.push(`송금 가능일: ${formatBannerAuctionDateTime(item.transferAvailableAt)}부터`);
         if (item.bankName) lines.push(sanitizeHTML(`${item.bankName} ${item.accountNumber} ${item.accountHolder}`));
         lines.push(`사유: ${sanitizeHTML(item.refundReason)}`);
         if (item.adminNote) lines.push(`처리 메모: ${sanitizeHTML(item.adminNote)}`);
@@ -2973,7 +2975,9 @@ function renderStampPaymentsAdmin() {
     tbody.innerHTML = pageItems.map((item) => {
         const actions = [];
         if (STAMP_PAYMENT_ADMIN_STATE.canManage && item.status === 'REFUND_REQUESTED') {
-            actions.push(['complete', '환불 완료', 'btn-primary'], ['reject', '거절', 'btn-danger']);
+            actions.push(['complete', '환불 완료', 'btn-primary']);
+            if (item.refundFee) actions.push(['complete-no-fee', '공제 없이 완료', 'btn-secondary']);
+            actions.push(['reject', '거절', 'btn-danger']);
         } else if (STAMP_PAYMENT_ADMIN_STATE.canManage && item.status === 'CANCELING') {
             actions.push(['canceled', '취소 완료', 'btn-primary'], ['restore', '결제완료로 복구', 'btn-secondary']);
         }
@@ -3000,12 +3004,15 @@ async function handleStampPaymentAction(event) {
     const action = button.dataset.stampPaymentAction;
     const item = ADMIN_LIST_STATE['stamp-payments'].items.find((row) => row.orderId === button.dataset.orderId);
     if (!item) return;
-    const amount = `${Number(item.refundAmount || item.amount).toLocaleString('ko-KR')}원`;
+    const waiveFee = action === 'complete-no-fee';
+    const amount = `${(Number(item.refundAmount || item.amount) + (waiveFee ? Number(item.refundFee) : 0)).toLocaleString('ko-KR')}원`;
 
     let path = `/admin/stamp-payments/refunds/${item.refundId}`;
     let data = { action };
-    if (action === 'complete') {
-        if (!window.confirm(`${item.nickname}님에게 ${amount}을 실제로 환불하셨나요?\n\n이 버튼은 송금하지 않고 환불 완료 상태로만 바꿉니다. 처리 후에는 계좌번호를 다시 볼 수 없습니다.`)) return;
+    if (action === 'complete' || waiveFee) {
+        data = { action: 'complete', waiveFee };
+        const isEarly = item.transferAvailableAt && new Date(item.transferAvailableAt) > new Date();
+        if (!window.confirm(`${isEarly ? '아직 결제 후 3일이 지나지 않은 건입니다.\n\n' : ''}${item.nickname}님에게 ${amount}을 실제로 환불하셨나요?\n\n이 버튼은 송금하지 않고 환불 완료 상태로만 바꿉니다. 처리 후에는 계좌번호를 다시 볼 수 없습니다.`)) return;
     } else if (action === 'reject') {
         const note = window.prompt(`${item.nickname}님의 환불 신청을 거절하고 스탬프 ${item.refundStampCount}개를 되돌립니다.\n회원에게 전달할 사유를 입력해주세요.`);
         if (note == null) return;

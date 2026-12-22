@@ -18,8 +18,11 @@ async function expireUnpaidStampPayments() {
       try {
         await cancelPayappPayment({ mulNo, memo: '입금 기한 경과' });
       } catch (error) {
-        // 취소됐는지 알 수 없으면 그대로 두고 다음 실행에서 다시 시도한다.
-        if (error.code !== 'PAYAPP_CANCEL_REJECTED') throw error;
+        // 취소됐는지 알 수 없는 주문은 그대로 두고 다음 실행에서 다시 시도한다.
+        if (error.code !== 'PAYAPP_CANCEL_REJECTED') {
+          console.error('Stamp payment expiry skipped:', orderId, error.message);
+          continue;
+        }
         rejectedReason = error.message;
       }
       await closeUnpaidStampPayment(orderId, {

@@ -149,6 +149,14 @@
             </div>`;
     };
 
+    const formatTransferDate = (value) => new Intl.DateTimeFormat('ko-KR', {
+        timeZone: 'Asia/Seoul', month: 'long', day: 'numeric'
+    }).format(new Date(value));
+
+    const renderRefundPolicy = (refund) => refund.feeAmount ? `
+                    <p class="stamp-refund-form-notice">가상계좌 결제는 결제사를 통한 취소가 불가능해 회사가 직접 계좌이체로 환불합니다. 이에 따른 가상계좌 결제 수수료와 이체 비용 ${formatPrice(refund.feeAmount)}을 공제한 금액입니다.</p>
+                    <p class="stamp-refund-form-notice">결제 후 3일 이내에는 즉시 환불이 어렵습니다. 이 결제의 환불금은 <strong>${formatTransferDate(refund.transferAvailableAt)}부터</strong> 순차적으로 보내드립니다.</p>` : '';
+
     const renderRefundActions = (item) => {
         const { refund, orderId } = item;
         if (!refund?.canCancel && !refund?.canRequestRefund) return '';
@@ -159,7 +167,7 @@
             <div class="stamp-refund-actions" data-order-id="${safeOrderId}">
                 <button type="button" class="btn btn-outline btn-sm" data-refund-action="${refund.canCancel ? 'cancel' : 'open'}">${refund.canCancel ? '결제취소' : '환불 신청'}</button>
                 <form class="stamp-refund-form hidden" data-refund-form>
-                    <p>예상 환불액 <strong>${formatPrice(refund.refundAmount)}</strong> · 회수 스탬프 <strong>${refund.remaining.toLocaleString('ko-KR')}개</strong></p>
+                    <p>예상 환불액 <strong>${formatPrice(refund.refundAmount)}</strong> · 회수 스탬프 <strong>${refund.remaining.toLocaleString('ko-KR')}개</strong></p>${renderRefundPolicy(refund)}
                     <label>환불 사유<textarea name="reason" rows="2" maxlength="500" required></textarea></label>
                     ${refund.needsRefundAccount ? `
                         <label>은행명<input name="bankName" maxlength="30" ${required}></label>

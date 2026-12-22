@@ -568,13 +568,18 @@ router.patch('/stamp-payments/refunds/:id', async (req, res, next) => {
     }
 
     const approved = action === 'complete';
-    const refund = await stampRefundModel.processStampRefundRequest(id, { approved, note, adminUserId: req.user.id });
+    const refund = await stampRefundModel.processStampRefundRequest(id, {
+      approved,
+      note,
+      adminUserId: req.user.id,
+      waiveFee: req.body?.waiveFee === true
+    });
     await adminMessageModel.create({
       recipientUserId: refund.userId,
       senderAdminId: req.user.id,
       title: approved ? '스탬프 환불이 완료되었습니다' : '스탬프 환불 신청이 거절되었습니다',
       content: approved
-        ? `주문번호 ${refund.orderId}의 환불 ${refund.refundAmount.toLocaleString('ko-KR')}원이 처리되었습니다.`
+        ? `주문번호 ${refund.orderId}의 환불 ${refund.refundAmount.toLocaleString('ko-KR')}원이 처리되었습니다.${refund.feeAmount ? `\n가상계좌 결제 수수료와 이체 비용 ${refund.feeAmount.toLocaleString('ko-KR')}원을 공제한 금액입니다.` : ''}`
         : `주문번호 ${refund.orderId}의 환불 신청이 거절되어 스탬프 ${refund.stampCount}개를 돌려드렸습니다.\n사유: ${note}`
     }).catch(() => {});
     res.json({ success: true, message: approved ? '환불 완료로 처리하고 회원에게 알렸습니다.' : '환불 신청을 거절하고 스탬프를 되돌렸습니다.' });

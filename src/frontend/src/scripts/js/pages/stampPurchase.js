@@ -20,24 +20,19 @@
         starter: { name: '🥉 스타터팩', composition: '스탬프 5개', price: 100000 },
         basic: { name: '🥈 베이직팩', composition: '스탬프 10개 + 1개', price: 200000 },
         premium: { name: '🥇 프리미엄팩', composition: '스탬프 20개 + 3개', price: 400000 },
-        vip: { name: '💎 VIP팩', composition: '스탬프 30개 + 5개', price: 600000 },
-        test: { name: '🧪 결제 테스트', composition: '스탬프 1개', price: 909, allowedUserIds: [50] }
+        vip: { name: '💎 VIP팩', composition: '스탬프 30개 + 5개', price: 600000 }
     };
     const STATUS_POLL_COUNT = 10;
     const STATUS_POLL_INTERVAL_MS = 1500;
     const state = { plan: null, isSubmitting: false };
     const formatPrice = (value) => `${value.toLocaleString('ko-KR')}원`;
 
-    // 표시 여부만 정한다. 구매 권한은 서버에서 다시 확인한다.
-    const canSeePlan = (plan) => !plan.allowedUserIds
-        || (typeof Auth !== 'undefined' && plan.allowedUserIds.includes(Number(Auth.getUser()?.id)));
-
     const setStatus = (message) => {
         if (paymentStatus) paymentStatus.textContent = message;
     };
 
     const renderPlanList = () => {
-        planList.innerHTML = Object.entries(plans).filter(([, plan]) => canSeePlan(plan)).map(([code, plan]) => {
+        planList.innerHTML = Object.entries(plans).map(([code, plan]) => {
             const selected = code === state.plan;
             return `<tr class="stamp-plan-row${selected ? ' is-selected' : ''}" data-stamp-plan="${code}" aria-current="${selected}">
                 <th scope="row"><button type="button" class="stamp-plan-select" data-stamp-plan="${code}"><span class="stamp-plan-select-dot" aria-hidden="true"></span><span>${plan.name}</span></button></th>
@@ -142,6 +137,5 @@
     });
 
     renderPlanList();
-    if (typeof Auth !== 'undefined') Auth.restoreSessionIfNeeded().then(renderPlanList);
     checkReturnedPayment();
 })();

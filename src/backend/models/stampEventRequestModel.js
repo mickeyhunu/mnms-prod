@@ -44,12 +44,12 @@ function isRegularMemberRow(user = {}) {
   return role === 'MEMBER' && memberType === 'MEMBER';
 }
 
-async function getStampBalanceForConnection(connection, userId, stampType) {
+async function getStampBalanceForConnection(connection, userId, stampType, { lock = false } = {}) {
   const [rows] = await connection.query(
     `SELECT COALESCE(SUM(amount), 0) AS totalStamps
        FROM stamp_histories
       WHERE user_id = ?
-        AND stamp_type = ?`,
+        AND stamp_type = ?${lock ? ' FOR UPDATE' : ''}`,
     [userId, stampType]
   );
   return Math.max(0, Number(rows[0]?.totalStamps || 0));
@@ -378,16 +378,12 @@ async function reviewStampEventRequest({ requestId, ownerUserId, status, rejecti
     if (normalizedStatus === REQUEST_STATUSES.APPROVED) {
       const amount = Number(request.stamp_amount || 0);
       const businessName = request.business_name || request.title || '광고';
+      // 환불 신청·광고 결제 등과 겹쳐 잔액보다 많이 차감되지 않도록 두 회원을 id 순서로 잠근다.
+      await connection.query(
+        'SELECT id FROM users WHERE id IN (?) ORDER BY id FOR UPDATE',
+        [[request.owner_user_id, request.applicant_user_id]]
+      );
       if (request.request_type === REQUEST_TYPES.VISIT_VERIFICATION) {
-        await connection.query(
-          `SELECT id
-             FROM users
-            WHERE id = ?
-            LIMIT 1
-            FOR UPDATE`,
-          [request.applicant_user_id]
-        );
-
         if (await hasApprovedVisitVerificationForAdToday(connection, request.applicant_user_id, request.business_ad_id, request.id)) {
           const error = new Error('신청자가 오늘 이미 승인받은 광고는 다시 방문 인증 승인할 수 없습니다.');
           error.status = 409;
@@ -401,7 +397,7 @@ async function reviewStampEventRequest({ requestId, ownerUserId, status, rejecti
           throw error;
         }
 
-        const ownerBalance = await getStampBalanceForConnection(connection, request.owner_user_id, STAMP_TYPES.BUSINESS);
+        const ownerBalance = await getStampBalanceForConnection(connection, request.owner_user_id, STAMP_TYPES.BUSINESS, { lock: true });
         if (ownerBalance < 1) {
           const error = new Error('승인에 필요한 광고주 스탬프가 부족합니다.');
           error.status = 400;
@@ -418,7 +414,7 @@ async function reviewStampEventRequest({ requestId, ownerUserId, status, rejecti
           [request.applicant_user_id, amount, `${businessName} 방문 인증 승인`, `STAMP-EVENT-${request.id}-APPLICANT`]
         );
       } else {
-        const applicantBalance = await getStampBalanceForConnection(connection, request.applicant_user_id, STAMP_TYPES.MEMBER);
+        const applicantBalance = await getStampBalanceForConnection(connection, request.applicant_user_id, STAMP_TYPES.MEMBER, { lock: true });
         if (applicantBalance < amount) {
           const error = new Error('신청자의 보유 스탬프가 부족합니다.');
           error.status = 400;
