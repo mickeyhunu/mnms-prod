@@ -126,7 +126,7 @@
     const createUnpaidCanceledItem = (order) => ({
         type: 'cancel',
         title: '스탬프 구매',
-        status: '결제취소',
+        status: order.isExpired ? '미입금 취소' : '결제취소',
         createdAt: order.createdAt,
         meta: [
             ['구매상품', order.planName],

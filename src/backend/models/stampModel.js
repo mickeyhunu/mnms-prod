@@ -419,7 +419,8 @@ async function getUserUnpaidStampPayments(userId, stampType, { limit = 20 } = {}
       ...row,
       amount: Number(row.amount),
       planName: plan ? `${plan.name} (${plan.composition})` : planCode,
-      cancelReason: UNPAID_CANCEL_REASONS[failureCode] || ''
+      cancelReason: UNPAID_CANCEL_REASONS[failureCode] || '',
+      isExpired: failureCode === 'UNPAID_EXPIRED'
     };
   });
 }

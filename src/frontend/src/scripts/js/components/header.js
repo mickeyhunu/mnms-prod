@@ -289,9 +289,10 @@ const HeaderNotificationCenter = {
         readAllButton.textContent = this.viewMode === 'unread' ? '모두 확인' : '새 알림';
         readAllButton.classList.toggle('hidden', this.viewMode === 'messages' || (this.viewMode === 'unread' && !unreadNotifications.length));
 
+        // 처음 열리는 새 알림 목록에는 안 읽은 쪽지를 먼저 함께 보여준다.
         const notifications = this.viewMode === 'messages'
             ? this.currentMessages
-            : this.viewMode === 'notifications' ? allNotifications : unreadNotifications;
+            : this.viewMode === 'notifications' ? allNotifications : [...unreadMessages, ...unreadNotifications];
         this.updateInboxActionState();
 
         if (!notifications.length) {
@@ -309,7 +310,7 @@ const HeaderNotificationCenter = {
                         <span class="header-notification-item-type">${this.getTypeLabel(item.type)}</span>
                         <span class="header-notification-item-date">${this.formatDate(item.createdAt)}</span>
                     </div>
-                    <div class="header-notification-item-message">${this.escapeHtml(item.message || '')}</div>
+                    <div class="header-notification-item-message">${this.escapeHtml((item.type === 'admin_message' ? item.title : item.message) || '')}</div>
                     <div class="header-notification-item-sub">${this.buildSubText(item)}</div>
                 </button>
             `;
