@@ -216,7 +216,11 @@ async function applyStampPaymentNotification({ event, orderId, mulNo, originalMu
 }
 
 const VBANK_DEPOSIT_DAYS = 3;
-const UNPAID_CLOSE_CODES = ['UNPAID_CANCELED', 'UNPAID_EXPIRED'];
+const UNPAID_CANCEL_REASONS = {
+  UNPAID_CANCELED: '회원 주문취소',
+  UNPAID_EXPIRED: '입금 기한 경과',
+  REQUEST_CANCELED: '운영팀 또는 결제사 취소'
+};
 
 /** 발급일부터 3일째 되는 날의 23:59:59(한국시간)를 입금 기한으로 정한다. */
 function getVbankExpiresAt(now = new Date()) {
@@ -301,7 +305,7 @@ async function applyStampPaymentEvent(connection, order, { event, mulNo, price, 
   if (event === 'REQUEST_CANCELED') {
     if (!['READY', 'WAITING'].includes(order.status)) return 'IGNORED';
     await connection.query(
-      "UPDATE stamp_payment_orders SET status = 'FAILED', failure_code = 'REQUEST_CANCELED' WHERE id = ?",
+      "UPDATE stamp_payment_orders SET status = 'FAILED', failure_code = 'REQUEST_CANCELED', failure_message = '페이앱에서 취소' WHERE id = ?",
       [order.id]
     );
     return 'REQUEST_CANCELED';
@@ -396,22 +400,27 @@ async function closeUnpaidStampPayment(orderId, { code, message, notify = false 
   }
 }
 
-/** 결제대기 주문과 미입금으로 취소된 주문을 최신순으로 조회한다. */
+/** 결제대기 주문과 입금 전에 취소된 주문을 최신순으로 조회한다. 결제창만 열었던 주문(pay_type 없음)은 제외한다. */
 async function getUserUnpaidStampPayments(userId, stampType, { limit = 20 } = {}) {
   const [rows] = await getPool().query(
     `SELECT order_id AS orderId, plan_code AS planCode, amount, vbank_name AS bankName,
             vbank_account AS accountNumber, vbank_holder AS accountHolder, vbank_expires_at AS expiresAt,
-            status, created_at AS createdAt
+            status, failure_code AS failureCode, created_at AS createdAt
        FROM stamp_payment_orders
       WHERE user_id = ? AND stamp_type = ?
-        AND (status = 'WAITING' OR (status = 'FAILED' AND failure_code IN (?)))
+        AND (status = 'WAITING' OR (status = 'FAILED' AND pay_type IS NOT NULL AND failure_code IN (?)))
       ORDER BY id DESC
       LIMIT ?`,
-    [userId, normalizeStampType(stampType), UNPAID_CLOSE_CODES, limit]
+    [userId, normalizeStampType(stampType), Object.keys(UNPAID_CANCEL_REASONS), limit]
   );
-  return rows.map(({ planCode, ...row }) => {
+  return rows.map(({ planCode, failureCode, ...row }) => {
     const plan = getStampPurchasePlan(planCode);
-    return { ...row, amount: Number(row.amount), planName: plan ? `${plan.name} (${plan.composition})` : planCode };
+    return {
+      ...row,
+      amount: Number(row.amount),
+      planName: plan ? `${plan.name} (${plan.composition})` : planCode,
+      cancelReason: UNPAID_CANCEL_REASONS[failureCode] || ''
+    };
   });
 }
 

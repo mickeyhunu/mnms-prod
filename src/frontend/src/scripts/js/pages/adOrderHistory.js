@@ -126,12 +126,13 @@
     const createUnpaidCanceledItem = (order) => ({
         type: 'cancel',
         title: '스탬프 구매',
-        status: '미입금 취소',
+        status: '결제취소',
         createdAt: order.createdAt,
         meta: [
             ['구매상품', order.planName],
             ['주문번호', order.orderId],
             ['주문금액', formatPrice(order.amount)],
+            ['취소 사유', `${order.cancelReason} (입금 전)`],
             ['주문일시', formatDateTime(order.createdAt)]
         ]
     });

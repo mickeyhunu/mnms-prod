@@ -16,7 +16,7 @@ async function expireUnpaidStampPayments() {
     for (const { orderId, mulNo } of await listExpiredWaitingStampPayments()) {
       let rejectedReason = '';
       try {
-        await cancelPayappPayment({ mulNo, memo: '입금 기한 경과', unpaidOnly: true });
+        await cancelPayappPayment({ mulNo, memo: '입금 기한 경과' });
       } catch (error) {
         // 취소됐는지 알 수 없으면 그대로 두고 다음 실행에서 다시 시도한다.
         if (error.code !== 'PAYAPP_CANCEL_REJECTED') throw error;
@@ -25,7 +25,7 @@ async function expireUnpaidStampPayments() {
       await closeUnpaidStampPayment(orderId, {
         code: 'UNPAID_EXPIRED',
         message: rejectedReason ? `입금 기한 경과 (페이앱 취소 거절: ${rejectedReason})` : '입금 기한 경과',
-        notify: !rejectedReason
+        notify: true
       });
     }
   } finally {

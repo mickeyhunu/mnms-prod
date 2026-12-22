@@ -1261,16 +1261,19 @@ async function cancelMyUnpaidStampPayment(req, res, next) {
     if (!order) return res.status(404).json({ message: '주문을 찾을 수 없습니다.' });
     if (order.status !== 'WAITING') return res.status(409).json({ message: '입금을 기다리는 주문만 취소할 수 있습니다.' });
 
+    // 페이앱은 발급된 가상계좌의 취소를 거절할 수 있다. 그래도 주문은 닫고, 이후 입금되면 스탬프를 지급한다.
+    let rejectedReason = '';
     try {
-      await cancelPayappPayment({ mulNo: order.payment_key, memo: '회원 주문취소', unpaidOnly: true });
+      await cancelPayappPayment({ mulNo: order.payment_key, memo: '회원 주문취소' });
     } catch (error) {
-      if (error.code === 'PAYAPP_CANCEL_REJECTED') {
-        return res.status(409).json({ message: '결제사에서 주문을 취소하지 못했습니다. 이미 입금했다면 잠시 후 결제 내역을 확인해주세요. 입금하지 않으면 기한이 지난 뒤 자동으로 취소됩니다.' });
-      }
-      return res.status(502).json({ message: '결제사의 응답을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
+      if (error.code === 'PAYAPP_CANCEL_REJECTED') rejectedReason = error.message;
+      else return res.status(502).json({ message: '결제사의 응답을 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
     }
 
-    const status = await closeUnpaidStampPayment(orderId, { code: 'UNPAID_CANCELED', message: '회원 주문취소' });
+    const status = await closeUnpaidStampPayment(orderId, {
+      code: 'UNPAID_CANCELED',
+      message: rejectedReason ? `회원 주문취소 (페이앱 취소 거절: ${rejectedReason})` : '회원 주문취소'
+    });
     if (status !== 'FAILED') return res.status(409).json({ message: '입금이 먼저 확인되어 취소하지 않았습니다. 결제 내역을 확인해주세요.' });
     return res.json({ success: true, message: '주문을 취소했습니다. 안내된 계좌로 입금하지 마세요.' });
   } catch (error) {
