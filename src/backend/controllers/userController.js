@@ -23,7 +23,8 @@ const {
 const { resolveMemberLevel, resolveAdvertiserAdDayLevel, MEMBER_LEVELS, ADVERTISER_AD_DAY_LEVELS } = require('../utils/memberLevel');
 const { POINT_RULES } = require('../models/pointModel');
 const { STAMP_TYPES, createStampPaymentOrder, getStampPaymentOrder, attachStampPaymentRequest, markStampPaymentOrderFailed, getUserStampBalance, getUserStampHistories, getUserStampPaymentHistories } = require('../models/stampModel');
-const { getPayappConfig, normalizeMobilePhone, requestPayappPayment } = require('../utils/payapp');
+const { beginStampPaymentCancel, settleStampPaymentCancel, createStampRefundRequest, attachRefundOptions } = require('../models/stampRefundModel');
+const { getPayappConfig, normalizeMobilePhone, requestPayappPayment, cancelPayappPayment } = require('../utils/payapp');
 const { createStampEventRequest, listOwnerStampEventRequests, countOwnerPendingStampEventRequests, reviewStampEventRequest } = require('../models/stampEventRequestModel');
 const supportModel = require('../models/supportModel');
 const adminModel = require('../models/adminModel');
@@ -1166,7 +1167,11 @@ async function myStampPaymentHistories(req, res, next) {
   try {
     const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 50));
     const stampType = resolveUserStampType(req.user);
-    const stampPaymentHistories = await getUserStampPaymentHistories(req.user.id, { stampType, limit });
+    const stampPaymentHistories = await attachRefundOptions(
+      req.user.id,
+      stampType,
+      await getUserStampPaymentHistories(req.user.id, { stampType, limit })
+    );
 
     res.json({
       stampType,
@@ -1215,6 +1220,45 @@ async function myStampPaymentStatus(req, res, next) {
     res.json({ success: true, status: order.status, totalStamps });
   } catch (error) {
     next(error);
+  }
+}
+
+function sendStampRefundError(error, res, next) {
+  if (!error.reasonCode) return next(error);
+  return res.status(error.status || 400).json({ reasonCode: error.reasonCode, message: error.message });
+}
+
+async function cancelMyStampPayment(req, res, next) {
+  try {
+    const orderId = String(req.params.orderId || '').trim();
+    getPayappConfig();
+    const { mulNo } = await beginStampPaymentCancel(req.user.id, orderId);
+    try {
+      await cancelPayappPayment({ mulNo, memo: '회원 결제취소' });
+    } catch (error) {
+      if (error.code === 'PAYAPP_CANCEL_REJECTED') {
+        await settleStampPaymentCancel(orderId, { canceled: false });
+        return res.status(409).json({
+          reasonCode: 'REFUND_REQUEST_REQUIRED',
+          message: '결제사에서 바로 취소할 수 없는 결제입니다. 환불 신청을 남겨주시면 확인 후 처리해드립니다.'
+        });
+      }
+      // 취소됐는지 알 수 없으므로 되돌리지 않는다. 결제통보나 관리자 확인으로 확정한다.
+      return res.status(202).json({ success: true, pending: true, message: '취소를 요청했고 결제사의 결과를 확인하고 있습니다. 잠시 후 결제 내역을 확인해주세요.' });
+    }
+    await settleStampPaymentCancel(orderId, { canceled: true });
+    return res.json({ success: true, message: '결제가 취소되었습니다. 카드사에 따라 환불 표시까지 며칠 걸릴 수 있습니다.' });
+  } catch (error) {
+    return sendStampRefundError(error, res, next);
+  }
+}
+
+async function requestMyStampRefund(req, res, next) {
+  try {
+    const result = await createStampRefundRequest(req.user.id, String(req.params.orderId || '').trim(), req.body || {});
+    return res.status(201).json({ success: true, ...result, message: '환불 신청이 접수되었습니다. 확인 후 처리해드립니다.' });
+  } catch (error) {
+    return sendStampRefundError(error, res, next);
   }
 }
 
@@ -2083,6 +2127,8 @@ module.exports = {
   myStampPaymentHistories,
   purchaseMyStamps,
   myStampPaymentStatus,
+  cancelMyStampPayment,
+  requestMyStampRefund,
   myActivity,
   myLiveAccessStatus,
   myNotifications,

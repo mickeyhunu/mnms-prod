@@ -8,6 +8,14 @@
 
     if (!listElement || !emptyElement) return;
 
+    const ORDER_STATUS_LABELS = {
+        PAID: '결제완료',
+        CANCELING: '취소 확인 중',
+        CANCELED: '결제취소',
+        REFUND_REQUESTED: '환불 신청 접수',
+        REFUNDED: '환불완료'
+    };
+
     const formatPrice = (value) => `${Number(value || 0).toLocaleString('ko-KR')}원`;
     const formatDateTime = (value) => {
         const date = new Date(value);
@@ -23,6 +31,8 @@
     };
 
     const normalizePaymentStatus = (item = {}) => {
+        if (ORDER_STATUS_LABELS[item.orderStatus]) return ORDER_STATUS_LABELS[item.orderStatus];
+
         const rawStatus = String(item.status || '').trim();
         const actionType = String(item.actionType || '').trim().toUpperCase();
         const amount = Number(item.amount || item.stampCount || 0);
@@ -34,7 +44,7 @@
         return rawStatus || '결제완료';
     };
 
-    const getPaymentStatusClass = (status) => String(status || '').includes('취소') ? 'cancel' : 'complete';
+    const getPaymentStatusClass = (status) => /취소|환불/.test(String(status || '')) ? 'cancel' : 'complete';
 
     const readOrderHistory = () => {
         try {
@@ -79,14 +89,40 @@
             title,
             status,
             createdAt: item.createdAt,
+            orderId: item.sourceLabel,
+            refund: item.refund,
             meta: [
                 ['구매상품', item.reason || title],
                 ['스탬프', `${amount.toLocaleString('ko-KR')}개`],
+                ...(item.totalPrice ? [['결제금액', formatPrice(item.totalPrice)]] : []),
+                ...(item.payTypeLabel ? [['결제수단', item.payTypeLabel]] : []),
                 ['주문번호', item.sourceLabel || '-'],
                 ['결제일시', formatDateTime(item.createdAt)]
             ]
         };
     });
+
+    const renderRefundActions = (item) => {
+        const { refund, orderId } = item;
+        if (!refund?.canCancel && !refund?.canRequestRefund) return '';
+        const safeOrderId = sanitizeHTML(orderId);
+        const required = refund.needsRefundAccount ? 'required' : '';
+
+        return `
+            <div class="stamp-refund-actions" data-order-id="${safeOrderId}">
+                <button type="button" class="btn btn-outline btn-sm" data-refund-action="${refund.canCancel ? 'cancel' : 'open'}">${refund.canCancel ? '결제취소' : '환불 신청'}</button>
+                <form class="stamp-refund-form hidden" data-refund-form>
+                    <p>예상 환불액 <strong>${formatPrice(refund.refundAmount)}</strong> · 회수 스탬프 <strong>${refund.remaining.toLocaleString('ko-KR')}개</strong></p>
+                    <label>환불 사유<textarea name="reason" rows="2" maxlength="500" required></textarea></label>
+                    ${refund.needsRefundAccount ? `
+                        <label>은행명<input name="bankName" maxlength="30" ${required}></label>
+                        <label>계좌번호<input name="accountNumber" inputmode="numeric" maxlength="30" autocomplete="off" ${required}></label>
+                        <label>예금주<input name="accountHolder" maxlength="50" ${required}></label>
+                        <p class="stamp-refund-form-notice">계좌정보는 환불 처리에만 사용하며, 계좌번호는 처리가 끝나면 끝 4자리만 남기고 삭제합니다.</p>` : ''}
+                    <button type="submit" class="btn btn-primary btn-sm">환불 신청하기</button>
+                </form>
+            </div>`;
+    };
 
     const renderItems = (items) => {
         if (!items.length) {
@@ -111,6 +147,7 @@
                             </div>
                         `).join('')}
                     </dl>
+                    ${renderRefundActions(item)}
                 </article>
             `)
             .join('');
@@ -132,6 +169,46 @@
             renderItems(items);
         }
     };
+
+    const openRefundForm = (container) => {
+        container.querySelector('[data-refund-form]').classList.remove('hidden');
+        container.querySelector('[data-refund-action]').classList.add('hidden');
+        container.querySelector('[name="reason"]').focus();
+    };
+
+    const submitRefundAction = async (container, button, path, data) => {
+        button.disabled = true;
+        try {
+            const orderId = encodeURIComponent(container.dataset.orderId);
+            const response = await APIClient.post(`/users/me/stamps/purchases/${orderId}/${path}`, data);
+            alert(response.message || '처리되었습니다.');
+            await loadStampPaymentHistory();
+        } catch (error) {
+            alert(error.message || '처리하지 못했습니다. 잠시 후 다시 시도해주세요.');
+            button.disabled = false;
+            if (error.data?.reasonCode === 'REFUND_REQUEST_REQUIRED') openRefundForm(container);
+        }
+    };
+
+    listElement.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-refund-action]');
+        if (!button) return;
+        const container = button.closest('[data-order-id]');
+        if (button.dataset.refundAction === 'open') {
+            openRefundForm(container);
+            return;
+        }
+        if (!window.confirm('결제를 전액 취소할까요? 지급된 스탬프는 바로 회수됩니다.')) return;
+        submitRefundAction(container, button, 'cancel', {});
+    });
+
+    listElement.addEventListener('submit', (event) => {
+        const form = event.target.closest('[data-refund-form]');
+        if (!form) return;
+        event.preventDefault();
+        if (!window.confirm('환불을 신청할까요? 신청하면 남은 스탬프가 바로 회수됩니다.')) return;
+        submitRefundAction(form.closest('[data-order-id]'), form.querySelector('[type="submit"]'), 'refund-requests', Object.fromEntries(new FormData(form)));
+    });
 
     loadStampPaymentHistory();
 })();

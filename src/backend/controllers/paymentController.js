@@ -27,7 +27,8 @@ async function handlePayappFeedback(req, res) {
         orderId,
         mulNo: String(payload.mul_no || '').trim(),
         originalMulNo: String(payload.orig_mul_no || '').trim(),
-        price: Number(payload.price)
+        price: Number(payload.price),
+        payType: Number(payload.pay_type) || null
       });
       console.log('PayApp 결제통보 처리:', { orderId, payState, result });
     }

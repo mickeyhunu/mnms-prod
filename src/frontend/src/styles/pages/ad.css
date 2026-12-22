@@ -1454,6 +1454,46 @@
     min-height: 48px;
 }
 
+.stamp-refund-actions {
+    margin-top: 12px;
+    text-align: right;
+}
+
+.stamp-refund-form {
+    padding: 12px;
+    border-radius: 10px;
+    background: #f9fafb;
+    text-align: left;
+    font-size: 14px;
+}
+
+.stamp-refund-form p {
+    margin: 0 0 10px;
+}
+
+.stamp-refund-form label {
+    display: block;
+    margin-bottom: 10px;
+    font-weight: 700;
+}
+
+.stamp-refund-form input,
+.stamp-refund-form textarea {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 10px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 16px;
+    box-sizing: border-box;
+}
+
+.stamp-refund-form .stamp-refund-form-notice {
+    color: #6b7280;
+    font-size: 12px;
+}
+
 .stamp-payment-phone label {
     display: block;
     margin-bottom: 6px;

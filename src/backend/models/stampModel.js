@@ -8,29 +8,34 @@ const STAMP_TYPES = {
   BUSINESS: 'BUSINESS'
 };
 
+// stampCount 는 보너스를 포함한 지급 수량, paidCount 는 환불 계산에 쓰는 유상 수량이다.
 const STAMP_PURCHASE_PLANS = {
   starter: {
     name: '🥉 스타터팩',
     composition: '스탬프 5개',
     stampCount: 5,
+    paidCount: 5,
     price: 100000
   },
   basic: {
     name: '🥈 베이직팩',
     composition: '스탬프 10개 + 1개',
     stampCount: 11,
+    paidCount: 10,
     price: 200000
   },
   premium: {
     name: '🥇 프리미엄팩',
     composition: '스탬프 20개 + 3개',
     stampCount: 23,
+    paidCount: 20,
     price: 400000
   },
   vip: {
     name: '💎 VIP팩',
     composition: '스탬프 30개 + 5개',
     stampCount: 35,
+    paidCount: 30,
     price: 600000
   },
   // 실결제 연동 확인용으로 지정한 회원만 구매할 수 있다. 부가세 91원을 더해 페이앱 최소 결제금액인 1,000원이 된다.
@@ -38,6 +43,7 @@ const STAMP_PURCHASE_PLANS = {
     name: '🧪 결제 테스트',
     composition: '스탬프 1개',
     stampCount: 1,
+    paidCount: 1,
     price: 909,
     allowedUserIds: [50]
   }
@@ -46,6 +52,8 @@ const STAMP_PURCHASE_PLANS = {
 const STAMP_ACTION_LABELS = {
   STAMP_PURCHASE: '스탬프 구매',
   STAMP_PURCHASE_CANCEL: '스탬프 결제취소',
+  STAMP_REFUND: '스탬프 환불',
+  STAMP_REFUND_RESTORE: '스탬프 환불 거절 복구',
   VISIT_VERIFICATION: '업소 방문 인증',
   SERVICE_BOTTLE_USE: '이벤트 참여 사용',
   BUSINESS_AD_BASIC: '베이직 광고 활성화',
@@ -173,7 +181,7 @@ async function markStampPaymentOrderFailed(orderId, { code, message } = {}) {
  * 검증을 마친 결제통보를 주문에 반영한다. 통보는 여러 번, 순서가 바뀌어 올 수 있으므로
  * 주문 행을 잠그고 현재 상태에서 허용되는 변경만 한 번 적용한다.
  */
-async function applyStampPaymentNotification({ event, orderId, mulNo, originalMulNo, price }) {
+async function applyStampPaymentNotification({ event, orderId, mulNo, originalMulNo, price, payType = null }) {
   const connection = await getPool().getConnection();
   try {
     await connection.beginTransaction();
@@ -196,7 +204,7 @@ async function applyStampPaymentNotification({ event, orderId, mulNo, originalMu
       throw error;
     }
 
-    const result = await applyStampPaymentEvent(connection, order, { event, mulNo, price });
+    const result = await applyStampPaymentEvent(connection, order, { event, mulNo, price, payType });
     await connection.commit();
     return result;
   } catch (error) {
@@ -207,7 +215,7 @@ async function applyStampPaymentNotification({ event, orderId, mulNo, originalMu
   }
 }
 
-async function applyStampPaymentEvent(connection, order, { event, mulNo, price }) {
+async function applyStampPaymentEvent(connection, order, { event, mulNo, price, payType }) {
   const isUnpaid = ['READY', 'WAITING', 'FAILED'].includes(order.status);
 
   if (event === 'PAID') {
@@ -226,16 +234,16 @@ async function applyStampPaymentEvent(connection, order, { event, mulNo, price }
     );
     await connection.query(
       `UPDATE stamp_payment_orders
-          SET status = 'PAID', approved_at = NOW(), failure_code = NULL, failure_message = NULL
+          SET status = 'PAID', approved_at = NOW(), pay_type = ?, failure_code = NULL, failure_message = NULL
         WHERE id = ?`,
-      [order.id]
+      [payType, order.id]
     );
     return 'PAID';
   }
 
   if (event === 'WAITING') {
     if (order.status !== 'READY') return 'IGNORED';
-    await connection.query("UPDATE stamp_payment_orders SET status = 'WAITING' WHERE id = ?", [order.id]);
+    await connection.query("UPDATE stamp_payment_orders SET status = 'WAITING', pay_type = ? WHERE id = ?", [payType, order.id]);
     return 'WAITING';
   }
 
@@ -250,21 +258,27 @@ async function applyStampPaymentEvent(connection, order, { event, mulNo, price }
 
   if (event === 'APPROVAL_CANCELED') {
     if (order.status === 'CANCELED') return 'IGNORED';
-    if (order.status === 'PAID') {
-      const [purchases] = await connection.query(
-        `SELECT amount, reason FROM stamp_histories
-          WHERE user_id = ? AND source_label = ? AND action_type = 'STAMP_PURCHASE' LIMIT 1`,
-        [order.user_id, order.order_id]
+    // 회원 취소나 환불 신청으로 이미 회수한 수량을 빼고, 이 주문에서 남은 지급분만 회수한다.
+    const [grants] = await connection.query(
+      'SELECT COALESCE(SUM(amount), 0) AS granted FROM stamp_histories WHERE user_id = ? AND source_label = ?',
+      [order.user_id, order.order_id]
+    );
+    const granted = Number(grants[0]?.granted || 0);
+    if (granted > 0) {
+      const plan = getStampPurchasePlan(order.plan_code);
+      // 이미 사용한 스탬프가 있으면 합계가 음수가 되고, 이후 적립분에서 상계된다.
+      await connection.query(
+        `INSERT INTO stamp_histories (user_id, stamp_type, action_type, amount, reason, source_label)
+         VALUES (?, ?, 'STAMP_PURCHASE_CANCEL', ?, ?, ?)`,
+        [order.user_id, order.stamp_type, -granted, `${plan.name} (${plan.composition})`, order.order_id]
       );
-      if (purchases[0]) {
-        // 이미 사용한 스탬프가 있으면 합계가 음수가 되고, 이후 적립분에서 상계된다.
-        await connection.query(
-          `INSERT INTO stamp_histories (user_id, stamp_type, action_type, amount, reason, source_label)
-           VALUES (?, ?, 'STAMP_PURCHASE_CANCEL', ?, ?, ?)`,
-          [order.user_id, order.stamp_type, -Number(purchases[0].amount), purchases[0].reason, order.order_id]
-        );
-      }
     }
+    await connection.query(
+      `UPDATE stamp_refund_requests
+          SET status = 'COMPLETED', admin_note = '페이앱 전액 취소', processed_at = NOW(), account_number_encrypted = NULL
+        WHERE order_id = ? AND status = 'REQUESTED'`,
+      [order.order_id]
+    );
     await connection.query("UPDATE stamp_payment_orders SET status = 'CANCELED' WHERE id = ?", [order.id]);
     return 'CANCELED';
   }

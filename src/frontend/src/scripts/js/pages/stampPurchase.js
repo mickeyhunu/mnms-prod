@@ -106,7 +106,7 @@
         }
         state.plan = planCode;
         renderPlanList();
-        setStatus('결제하기 버튼을 누르면 페이앱 결제창으로 이동합니다.');
+        setStatus('무통장입금(가상계좌) 전용입니다. 입금이 확인되면 스탬프가 자동으로 지급됩니다.');
         renderPaymentSummary();
     });
 

@@ -27,7 +27,7 @@ let sentMessagesCurrentPage = 1;
 
 const PHONE_PATTERN = /^01\d-\d{3,4}-\d{4}$/;
 const ACCOUNT_STATUS = { ACTIVE: 'ACTIVE', SUSPENDED: 'SUSPENDED' };
-const ADMIN_TABS = ['stats', 'posts', 'comments', 'attendance-comments', 'users', 'business-users', 'admins', 'entries', 'posters', 'business-ads', 'banner-ads', 'support', 'business-applications', 'inquiries'];
+const ADMIN_TABS = ['stats', 'posts', 'comments', 'attendance-comments', 'users', 'business-users', 'admins', 'entries', 'posters', 'business-ads', 'banner-ads', 'stamp-payments', 'support', 'business-applications', 'inquiries'];
 const ADMIN_SIDEBAR_COLLAPSED_STORAGE_KEY = 'adminSidebarCollapsed';
 
 const ADMIN_PAGE_SIZE = 20;
@@ -55,6 +55,7 @@ const ADMIN_LIST_STATE = {
     admins: { items: [], query: '', page: 1 },
     entries: { items: [], query: '', page: 1 },
     'banner-auction': { items: [], query: '', page: 1 },
+    'stamp-payments': { items: [], query: '', page: 1 },
     'business-ads': { items: [], query: '', page: 1 },
     support: { items: [], query: '', page: 1 },
     inquiries: { items: [], query: '', page: 1 }
@@ -68,6 +69,7 @@ const ADMIN_SEARCH_PLACEHOLDERS = {
     admins: '관리자 검색',
     entries: '엔트리 검색',
     'banner-auction': '업체명/아이디/매장 검색',
+    'stamp-payments': '아이디/닉네임/주문번호 검색',
     'business-ads': '업체광고 검색',
     support: '공지/FAQ 검색',
     inquiries: '1:1 문의 검색'
@@ -198,6 +200,7 @@ function renderAdminReviewSummary(summary = {}) {
     setAdminBadge('inquiries-tab-badge', pendingInquiries);
     setAdminBadge('business-applications-tab-badge', pendingBusinessApplications);
     setAdminBadge('attendance-comments-tab-badge', summary.reportedAttendanceComments);
+    setAdminBadge('stamp-payments-tab-badge', summary.pendingStampRefunds);
 }
 
 async function loadAdminReviewSummary() {
@@ -251,6 +254,7 @@ async function activateAdminTab(tabKey, options = {}) {
     else if (resolvedTabKey === 'entries') await loadEntries();
     else if (resolvedTabKey === 'posters') await loadPosters();
     else if (resolvedTabKey === 'banner-ads') await loadBannerAdsAdmin();
+    else if (resolvedTabKey === 'stamp-payments') await loadStampPaymentsAdmin();
     else if (resolvedTabKey === 'business-ads') await loadBusinessAdsAdmin();
     else if (resolvedTabKey === 'support') await loadSupportArticles();
     else if (resolvedTabKey === 'inquiries') await loadInquiries();
@@ -511,6 +515,7 @@ function getAdminFilteredItems(prefix) {
         admins: ['id', 'loginId', 'nickname', 'role'],
         entries: ['workerName', 'entryId'],
         'banner-auction': ['id', 'ownerUserId', 'businessName', 'loginId', 'nickname', 'storeName', (item) => BANNER_AUCTION_PLACEMENT_LABELS[item.placement], (item) => BANNER_AUCTION_STATUS_LABELS[item.status]],
+        'stamp-payments': ['orderId', 'mulNo', 'userId', 'loginId', 'nickname', 'planName', 'accountHolder'],
         'business-ads': ['id', 'ownerUserId', 'ownerLoginId', 'ownerNickname', 'ownerCompanyName', 'businessName', 'title', 'region', 'district', 'category', 'planType', 'registrationStatus'],
         support: ['id', 'title', 'category', 'sourceType'],
         inquiries: ['id', 'title', 'userNickname', 'userLoginId', 'userId', 'type', 'status', (item) => item.target?.postTitle, (item) => item.target?.content, 'targetId', 'targetType']
@@ -590,6 +595,7 @@ function renderAdminList(prefix) {
     else if (prefix === 'business-applications') renderBusinessApplicationsTable();
     else if (prefix === 'entries') renderEntriesTable();
     else if (prefix === 'banner-auction') renderBannerAuctionAdmin();
+    else if (prefix === 'stamp-payments') renderStampPaymentsAdmin();
     else if (prefix === 'business-ads') renderBusinessAdsAdminTable();
     else if (prefix === 'support') renderSupportTable();
     else if (prefix === 'inquiries') renderInquiriesTable();
@@ -2909,6 +2915,120 @@ async function handleBannerAuctionAction(event) {
         alert(error.message || '처리에 실패했습니다.');
     } finally {
         button.disabled = false;
+    }
+}
+
+const STAMP_PAYMENT_ADMIN_STATE = { status: '', canManage: false, eventsBound: false };
+const STAMP_PAYMENT_STATUS_LABELS = {
+    READY: '결제 전', WAITING: '입금 대기', PAID: '결제완료', FAILED: '실패·요청취소',
+    CANCELING: '취소 확인 중', CANCELED: '결제취소', REFUND_REQUESTED: '환불 신청', REFUNDED: '환불완료'
+};
+const STAMP_REFUND_STATUS_LABELS = { REQUESTED: '처리 대기', COMPLETED: '완료', REJECTED: '거절' };
+
+function bindStampPaymentsAdminEvents() {
+    if (STAMP_PAYMENT_ADMIN_STATE.eventsBound) return;
+    STAMP_PAYMENT_ADMIN_STATE.eventsBound = true;
+    document.getElementById('stamp-payments-status')?.addEventListener('change', (event) => {
+        STAMP_PAYMENT_ADMIN_STATE.status = event.target.value;
+        ADMIN_LIST_STATE['stamp-payments'].page = 1;
+        loadStampPaymentsAdmin();
+    });
+    document.getElementById('stamp-payments-retry-btn')?.addEventListener('click', loadStampPaymentsAdmin);
+    document.getElementById('stamp-payments-tbody')?.addEventListener('click', handleStampPaymentAction);
+}
+
+async function loadStampPaymentsAdmin() {
+    bindStampPaymentsAdminEvents();
+    toggleLoading('stamp-payments', true);
+    try {
+        const query = STAMP_PAYMENT_ADMIN_STATE.status ? { status: STAMP_PAYMENT_ADMIN_STATE.status } : {};
+        const response = await APIClient.get('/admin/stamp-payments', query);
+        ADMIN_LIST_STATE['stamp-payments'].items = response.items || [];
+        STAMP_PAYMENT_ADMIN_STATE.canManage = Boolean(response.canManage);
+        renderStampPaymentsAdmin();
+        showContent('stamp-payments');
+    } catch (error) {
+        showError('stamp-payments', error.message || '스탬프 결제 목록을 불러오지 못했습니다.');
+    }
+}
+
+function renderStampRefundInfo(item) {
+    const lines = [];
+    if (item.refundId) {
+        lines.push(`<strong>${STAMP_REFUND_STATUS_LABELS[item.refundStatus] || sanitizeHTML(item.refundStatus)}</strong> · ${Number(item.refundAmount).toLocaleString('ko-KR')}원 · 스탬프 ${Number(item.refundStampCount)}개`);
+        if (item.bankName) lines.push(sanitizeHTML(`${item.bankName} ${item.accountNumber} ${item.accountHolder}`));
+        lines.push(`사유: ${sanitizeHTML(item.refundReason)}`);
+        if (item.adminNote) lines.push(`처리 메모: ${sanitizeHTML(item.adminNote)}`);
+    }
+    if (item.failureMessage) lines.push(`<span class="banner-auction-out">${sanitizeHTML(item.failureMessage)}</span>`);
+    return lines.join('<br>') || '-';
+}
+
+function renderStampPaymentsAdmin() {
+    const tbody = document.getElementById('stamp-payments-tbody');
+    if (!tbody) return;
+    const { filteredItems, pageItems, page, totalPages } = getAdminPagination('stamp-payments');
+    updateAdminTotal('stamp-payments', filteredItems.length);
+
+    tbody.innerHTML = pageItems.map((item) => {
+        const actions = [];
+        if (STAMP_PAYMENT_ADMIN_STATE.canManage && item.status === 'REFUND_REQUESTED') {
+            actions.push(['complete', '환불 완료', 'btn-primary'], ['reject', '거절', 'btn-danger']);
+        } else if (STAMP_PAYMENT_ADMIN_STATE.canManage && item.status === 'CANCELING') {
+            actions.push(['canceled', '취소 완료', 'btn-primary'], ['restore', '결제완료로 복구', 'btn-secondary']);
+        }
+        const buttons = actions.map(([action, label, style]) => `<button type="button" class="btn btn-sm ${style}" data-stamp-payment-action="${action}" data-order-id="${sanitizeHTML(item.orderId)}">${label}</button>`).join(' ');
+        return `
+            <tr>
+                <td>${sanitizeHTML(item.orderId)}<br><small class="text-muted">페이앱 ${sanitizeHTML(item.mulNo) || '-'}</small></td>
+                <td>${sanitizeHTML(item.nickname)}<br><small class="text-muted">${sanitizeHTML(item.loginId)} · ID ${Number(item.userId)}</small></td>
+                <td>${sanitizeHTML(item.planName)}<br><small class="text-muted">스탬프 ${Number(item.stampCount)}개</small></td>
+                <td>${Number(item.amount).toLocaleString('ko-KR')}원</td>
+                <td>${sanitizeHTML(item.payTypeLabel) || '-'}</td>
+                <td>${STAMP_PAYMENT_STATUS_LABELS[item.status] || sanitizeHTML(item.status)}</td>
+                <td>${formatBannerAuctionDateTime(item.createdAt)}<br><small class="text-muted">결제 ${formatBannerAuctionDateTime(item.approvedAt)}</small></td>
+                <td>${renderStampRefundInfo(item)}</td>
+                <td>${buttons || '-'}</td>
+            </tr>`;
+    }).join('') || '<tr><td colspan="9" class="text-center">스탬프 결제 내역이 없습니다.</td></tr>';
+    renderAdminPagination('stamp-payments', totalPages, page);
+}
+
+async function handleStampPaymentAction(event) {
+    const button = event.target instanceof Element ? event.target.closest('[data-stamp-payment-action]') : null;
+    if (!button) return;
+    const action = button.dataset.stampPaymentAction;
+    const item = ADMIN_LIST_STATE['stamp-payments'].items.find((row) => row.orderId === button.dataset.orderId);
+    if (!item) return;
+    const amount = `${Number(item.refundAmount || item.amount).toLocaleString('ko-KR')}원`;
+
+    let path = `/admin/stamp-payments/refunds/${item.refundId}`;
+    let data = { action };
+    if (action === 'complete') {
+        if (!window.confirm(`${item.nickname}님에게 ${amount}을 실제로 환불하셨나요?\n\n이 버튼은 송금하지 않고 환불 완료 상태로만 바꿉니다. 처리 후에는 계좌번호를 다시 볼 수 없습니다.`)) return;
+    } else if (action === 'reject') {
+        const note = window.prompt(`${item.nickname}님의 환불 신청을 거절하고 스탬프 ${item.refundStampCount}개를 되돌립니다.\n회원에게 전달할 사유를 입력해주세요.`);
+        if (note == null) return;
+        if (!note.trim()) { alert('사유를 입력해주세요.'); return; }
+        data = { action, note: note.trim() };
+    } else {
+        const canceled = action === 'canceled';
+        if (!window.confirm(canceled
+            ? '페이앱 관리자에서 취소된 결제인지 확인하셨나요? 취소 완료로 처리합니다.'
+            : '페이앱 관리자에서 취소되지 않은 결제인지 확인하셨나요? 결제완료로 되돌리고 스탬프를 복구합니다.')) return;
+        path = `/admin/stamp-payments/${encodeURIComponent(item.orderId)}/cancel-result`;
+        data = { canceled };
+    }
+
+    button.disabled = true;
+    try {
+        const response = await APIClient.patch(path, data);
+        alert(response?.message || '처리되었습니다.');
+    } catch (error) {
+        alert(error.message || '처리에 실패했습니다.');
+    } finally {
+        button.disabled = false;
+        await Promise.all([loadStampPaymentsAdmin(), loadAdminReviewSummary()]);
     }
 }
 

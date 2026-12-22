@@ -1086,6 +1086,8 @@ function formatStampActionLabel(actionType) {
     const labels = {
         STAMP_PURCHASE: '스탬프 구매',
         STAMP_PURCHASE_CANCEL: '스탬프 결제취소',
+        STAMP_REFUND: '스탬프 환불',
+        STAMP_REFUND_RESTORE: '스탬프 환불 거절 복구',
         VISIT_VERIFICATION: '업소 방문 인증',
         SERVICE_BOTTLE_USE: '이벤트 참여 사용',
         BUSINESS_AD_BASIC: '베이직 광고 활성화',

@@ -63,6 +63,7 @@ export const adminTemplate = `
                             <p class="admin-tab-group__title" id="admin-tab-group-ads-title">광고 관리</p>
                             <button class="admin-tab" data-tab="business-ads" title="업체광고관리"><span class="admin-tab__label">업체광고관리</span></button>
                             <button class="admin-tab" data-tab="banner-ads" title="배너광고관리"><span class="admin-tab__label">배너광고관리</span></button>
+                            <button class="admin-tab" data-tab="stamp-payments" title="스탬프 결제관리"><span class="admin-tab__label">스탬프 결제관리</span><span class="admin-tab__badge hidden" id="stamp-payments-tab-badge">0</span></button>
                         </div>
                         <div class="admin-tab-group" role="group" aria-labelledby="admin-tab-group-live-title">
                             <p class="admin-tab-group__title" id="admin-tab-group-live-title">LIVE 관리</p>
@@ -333,6 +334,30 @@ export const adminTemplate = `
                     </div>
                     <div class="admin-table-container hidden" id="banner-auction-content"><table class="admin-table"><thead><tr><th>ID</th><th>소유자</th><th>업체명</th><th>위치</th><th>순위</th><th>입찰 스탬프</th><th>상태</th><th>노출</th><th>배너</th><th>관리</th></tr></thead><tbody id="banner-auction-tbody"></tbody></table></div>
                     <div class="admin-pagination hidden" id="banner-auction-pagination"></div>
+                </div>
+
+                <div id="stamp-payments-section" class="tab-pane hidden">
+                    <div class="loading" id="stamp-payments-loading"><div class="spinner"></div><p>스탬프 결제를 불러오는 중...</p></div>
+                    <div class="error-banner hidden" id="stamp-payments-error"><p id="stamp-payments-error-message"></p><button class="btn btn-sm btn-primary" id="stamp-payments-retry-btn">다시 시도</button></div>
+                    <div class="admin-list-toolbar banner-auction-toolbar">
+                        <p class="admin-list-toolbar__meta">총 <strong id="stamp-payments-total">0</strong>건 (최근 500건)</p>
+                        <div class="banner-auction-filters">
+                            <select id="stamp-payments-status" class="form-control" aria-label="결제 상태">
+                                <option value="">전체 상태</option>
+                                <option value="PAID">결제완료</option>
+                                <option value="WAITING">입금 대기</option>
+                                <option value="REFUND_REQUESTED">환불 신청</option>
+                                <option value="REFUNDED">환불완료</option>
+                                <option value="CANCELING">취소 확인 중</option>
+                                <option value="CANCELED">결제취소</option>
+                                <option value="READY">결제 전</option>
+                                <option value="FAILED">실패·요청취소</option>
+                            </select>
+                        </div>
+                        <input type="search" id="stamp-payments-search-input" class="form-control admin-list-toolbar__search" placeholder="아이디/닉네임/주문번호 검색" aria-label="스탬프 결제 검색">
+                    </div>
+                    <div class="admin-table-container hidden" id="stamp-payments-content"><table class="admin-table"><thead><tr><th>주문번호</th><th>회원</th><th>상품</th><th>금액</th><th>결제수단</th><th>상태</th><th>주문/결제일시</th><th>환불 정보</th><th>관리</th></tr></thead><tbody id="stamp-payments-tbody"></tbody></table></div>
+                    <div class="admin-pagination hidden" id="stamp-payments-pagination"></div>
                 </div>
 
                 <div id="support-section" class="tab-pane hidden">

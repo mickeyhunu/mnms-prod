@@ -20,6 +20,7 @@ const { STAMP_TYPES, getUserStampBalance, adjustUserStampsByAdmin } = require('.
 const attendanceCommentModel = require('../models/attendanceCommentModel');
 const adminMessageModel = require('../models/adminMessageModel');
 const bannerAuctionModel = require('../models/bannerAuctionModel');
+const stampRefundModel = require('../models/stampRefundModel');
 
 const router = express.Router();
 
@@ -160,12 +161,13 @@ router.delete('/posters/:id', async (req, res, next) => {
 
 router.get('/review-summary', async (req, res, next) => {
   try {
-    const [pendingInquiries, pendingBusinessApplications, recentInquiries, recentBusinessApplications, reportedAttendanceComments] = await Promise.all([
+    const [pendingInquiries, pendingBusinessApplications, recentInquiries, recentBusinessApplications, reportedAttendanceComments, pendingStampRefunds] = await Promise.all([
       supportModel.countPendingInquiries(),
       adminModel.countPendingBusinessApplications(),
       supportModel.listRecentPendingInquiries({ limit: 5 }),
       adminModel.listRecentPendingBusinessApplications({ limit: 5 }),
-      attendanceCommentModel.countReported()
+      attendanceCommentModel.countReported(),
+      stampRefundModel.countPendingStampRefunds()
     ]);
 
     res.json({
@@ -174,7 +176,8 @@ router.get('/review-summary', async (req, res, next) => {
       totalPending: pendingInquiries + pendingBusinessApplications,
       recentInquiries,
       recentBusinessApplications,
-      reportedAttendanceComments
+      reportedAttendanceComments,
+      pendingStampRefunds
     });
   } catch (error) {
     next(error);
@@ -531,6 +534,63 @@ router.post('/users/:id/stamps/adjust', async (req, res, next) => {
     });
 
     res.json({ success: true, stampType, stampBalance });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const STAMP_PAYMENT_STATUSES = ['READY', 'WAITING', 'PAID', 'FAILED', 'CANCELING', 'CANCELED', 'REFUND_REQUESTED', 'REFUNDED'];
+
+router.get('/stamp-payments', async (req, res, next) => {
+  try {
+    const status = String(req.query.status || '').trim().toUpperCase();
+    if (status && !STAMP_PAYMENT_STATUSES.includes(status)) {
+      return res.status(400).json({ message: '유효하지 않은 결제 상태입니다.' });
+    }
+    // 환불 계좌번호 전체는 환불을 처리하는 마스터 관리자에게만 보여준다.
+    const canManage = isMasterAdminUser(req.user);
+    const items = await stampRefundModel.listStampPaymentsForAdmin({ status, includeAccount: canManage });
+    res.set('Cache-Control', 'no-store').json({ items, canManage });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/stamp-payments/refunds/:id', async (req, res, next) => {
+  try {
+    if (!isMasterAdminUser(req.user)) return res.status(403).json({ message: '마스터 관리자만 환불을 처리할 수 있습니다.' });
+    const id = Number.parseInt(req.params.id, 10);
+    const action = String(req.body?.action || '').trim();
+    const note = String(req.body?.note || '').trim();
+    if (!(id > 0) || !['complete', 'reject'].includes(action)) return res.status(400).json({ message: '유효하지 않은 요청입니다.' });
+    if (note.length > 500 || (action === 'reject' && !note)) {
+      return res.status(400).json({ message: '거절 사유를 1자 이상 500자 이하로 입력해주세요.' });
+    }
+
+    const approved = action === 'complete';
+    const refund = await stampRefundModel.processStampRefundRequest(id, { approved, note, adminUserId: req.user.id });
+    await adminMessageModel.create({
+      recipientUserId: refund.userId,
+      senderAdminId: req.user.id,
+      title: approved ? '스탬프 환불이 완료되었습니다' : '스탬프 환불 신청이 거절되었습니다',
+      content: approved
+        ? `주문번호 ${refund.orderId}의 환불 ${refund.refundAmount.toLocaleString('ko-KR')}원이 처리되었습니다.`
+        : `주문번호 ${refund.orderId}의 환불 신청이 거절되어 스탬프 ${refund.stampCount}개를 돌려드렸습니다.\n사유: ${note}`
+    }).catch(() => {});
+    res.json({ success: true, message: approved ? '환불 완료로 처리하고 회원에게 알렸습니다.' : '환불 신청을 거절하고 스탬프를 되돌렸습니다.' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 페이앱 응답을 받지 못해 '취소 확인 중'으로 남은 결제를 관리자가 확정한다.
+router.patch('/stamp-payments/:orderId/cancel-result', async (req, res, next) => {
+  try {
+    if (!isMasterAdminUser(req.user)) return res.status(403).json({ message: '마스터 관리자만 결제취소를 처리할 수 있습니다.' });
+    if (typeof req.body?.canceled !== 'boolean') return res.status(400).json({ message: '취소 결과를 선택해주세요.' });
+    const settled = await stampRefundModel.settleStampPaymentCancel(String(req.params.orderId || ''), { canceled: req.body.canceled });
+    if (!settled) return res.status(409).json({ message: '이미 처리된 결제입니다.' });
+    res.json({ success: true, message: req.body.canceled ? '취소 완료로 처리했습니다.' : '결제완료로 되돌리고 스탬프를 복구했습니다.' });
   } catch (error) {
     next(error);
   }
