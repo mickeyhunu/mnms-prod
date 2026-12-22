@@ -32,6 +32,14 @@ const STAMP_PURCHASE_PLANS = {
     composition: '스탬프 30개 + 5개',
     stampCount: 35,
     price: 600000
+  },
+  // 실결제 연동 확인용으로 지정한 회원만 구매할 수 있다. 부가세 91원을 더해 페이앱 최소 결제금액인 1,000원이 된다.
+  test: {
+    name: '🧪 결제 테스트',
+    composition: '스탬프 1개',
+    stampCount: 1,
+    price: 909,
+    allowedUserIds: [50]
   }
 };
 
@@ -122,7 +130,7 @@ async function createStampPurchase(userId, { planCode, stampType = STAMP_TYPES.M
 async function createStampPaymentOrder(userId, { planCode, stampType = STAMP_TYPES.MEMBER } = {}) {
   const pool = getPool();
   const plan = getStampPurchasePlan(planCode);
-  if (!plan) {
+  if (!plan || (plan.allowedUserIds && !plan.allowedUserIds.includes(Number(userId)))) {
     const error = new Error('구매할 스탬프 상품을 선택해주세요.');
     error.status = 400;
     throw error;
