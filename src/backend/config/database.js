@@ -1282,6 +1282,16 @@ async function initDatabase() {
   `);
 
   await ensureColumn(pool, 'stamp_payment_orders', 'pay_type', 'ALTER TABLE stamp_payment_orders ADD COLUMN pay_type SMALLINT NULL AFTER payment_key');
+  await ensureColumn(pool, 'stamp_payment_orders', 'vbank_name', 'ALTER TABLE stamp_payment_orders ADD COLUMN vbank_name VARCHAR(50) NULL AFTER pay_type');
+  await ensureColumn(pool, 'stamp_payment_orders', 'vbank_account', 'ALTER TABLE stamp_payment_orders ADD COLUMN vbank_account VARCHAR(50) NULL AFTER vbank_name');
+  await ensureColumn(pool, 'stamp_payment_orders', 'vbank_holder', 'ALTER TABLE stamp_payment_orders ADD COLUMN vbank_holder VARCHAR(100) NULL AFTER vbank_account');
+  await ensureColumn(pool, 'stamp_payment_orders', 'vbank_expires_at', 'ALTER TABLE stamp_payment_orders ADD COLUMN vbank_expires_at TIMESTAMP NULL AFTER vbank_holder');
+  // 입금 기한이 없던 때 발급된 대기 주문에도 지금부터 3일의 기한을 준다.
+  await pool.query(`
+    UPDATE stamp_payment_orders
+       SET vbank_expires_at = DATE_ADD(NOW(), INTERVAL 3 DAY)
+     WHERE status = 'WAITING' AND vbank_expires_at IS NULL
+  `);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS stamp_refund_requests (

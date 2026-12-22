@@ -12,6 +12,7 @@ const {
   purchaseMyStamps,
   myStampPaymentStatus,
   cancelMyStampPayment,
+  cancelMyUnpaidStampPayment,
   requestMyStampRefund,
   myActivity,
   myLiveAccessStatus,
@@ -58,6 +59,7 @@ router.get('/me/stamps/payments', authMiddleware, myStampPaymentHistories);
 router.post('/me/stamps/purchases', authMiddleware, purchaseMyStamps);
 router.get('/me/stamps/purchases/:orderId', authMiddleware, myStampPaymentStatus);
 router.post('/me/stamps/purchases/:orderId/cancel', authMiddleware, cancelMyStampPayment);
+router.post('/me/stamps/purchases/:orderId/cancel-unpaid', authMiddleware, cancelMyUnpaidStampPayment);
 router.post('/me/stamps/purchases/:orderId/refund-requests', authMiddleware, requestMyStampRefund);
 router.get('/me/stamp-event-requests', authMiddleware, myStampEventRequests);
 router.patch('/me/stamp-event-requests/:id', authMiddleware, reviewMyStampEventRequest);

@@ -8,6 +8,9 @@
 
     if (!listElement || !emptyElement) return;
 
+    const WAITING_REFRESH_MS = 15000;
+    let hasWaitingPayment = false;
+
     const ORDER_STATUS_LABELS = {
         PAID: '결제완료',
         CANCELING: '취소 확인 중',
@@ -102,6 +105,49 @@
         };
     });
 
+    const createWaitingItem = (order) => ({
+        type: 'waiting',
+        title: '스탬프 구매',
+        status: '결제대기',
+        orderId: order.orderId,
+        isWaiting: true,
+        virtualAccount: order.accountNumber,
+        meta: [
+            ['구매상품', order.planName],
+            ['주문번호', order.orderId],
+            ['입금은행', order.bankName || '-'],
+            ['입금계좌', order.accountNumber || '페이앱 결제창에서 확인해주세요'],
+            ['예금주', order.accountHolder || '-'],
+            ['입금액', formatPrice(order.amount)],
+            ...(order.expiresAt ? [['입금 기한', `${formatDateTime(order.expiresAt)}까지`]] : [])
+        ]
+    });
+
+    const createUnpaidCanceledItem = (order) => ({
+        type: 'cancel',
+        title: '스탬프 구매',
+        status: '미입금 취소',
+        createdAt: order.createdAt,
+        meta: [
+            ['구매상품', order.planName],
+            ['주문번호', order.orderId],
+            ['주문금액', formatPrice(order.amount)],
+            ['주문일시', formatDateTime(order.createdAt)]
+        ]
+    });
+
+    const renderWaitingActions = (item) => {
+        if (!item.isWaiting) return '';
+        const copyButton = item.virtualAccount
+            ? `<button type="button" class="btn btn-outline btn-sm" data-copy-account="${sanitizeHTML(item.virtualAccount)}">계좌번호 복사</button>`
+            : '';
+        return `
+            <div class="stamp-refund-actions" data-order-id="${sanitizeHTML(item.orderId)}">
+                ${copyButton}
+                <button type="button" class="btn btn-outline btn-sm" data-refund-action="cancel-unpaid">주문 취소</button>
+            </div>`;
+    };
+
     const renderRefundActions = (item) => {
         const { refund, orderId } = item;
         if (!refund?.canCancel && !refund?.canRequestRefund) return '';
@@ -147,6 +193,7 @@
                             </div>
                         `).join('')}
                     </dl>
+                    ${renderWaitingActions(item)}
                     ${renderRefundActions(item)}
                 </article>
             `)
@@ -161,9 +208,20 @@
 
         try {
             const response = await APIClient.get('/users/me/stamps/payments', { limit: 50 });
-            const items = createPaymentItems(response.stampPaymentHistories || []);
+            const unpaidPayments = response.unpaidPayments || [];
+            const waitingPayments = unpaidPayments.filter((order) => order.status === 'WAITING');
+            hasWaitingPayment = waitingPayments.length > 0;
+            const items = [
+                ...waitingPayments.map(createWaitingItem),
+                ...[
+                    ...unpaidPayments.filter((order) => order.status !== 'WAITING').map(createUnpaidCanceledItem),
+                    ...createPaymentItems(response.stampPaymentHistories)
+                ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+            ];
             renderItems(items);
         } catch (error) {
+            // 자동 갱신이 실패하면 이미 표시한 내역을 유지한다.
+            if (listElement.children.length) return;
             const items = createStoredPaymentItems()
                 .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
             renderItems(items);
@@ -190,12 +248,27 @@
         }
     };
 
-    listElement.addEventListener('click', (event) => {
+    listElement.addEventListener('click', async (event) => {
+        const copyButton = event.target.closest('[data-copy-account]');
+        if (copyButton) {
+            try {
+                await navigator.clipboard.writeText(copyButton.dataset.copyAccount);
+                alert('계좌번호를 복사했습니다.');
+            } catch (_error) {
+                alert(`복사하지 못했습니다. 계좌번호: ${copyButton.dataset.copyAccount}`);
+            }
+            return;
+        }
         const button = event.target.closest('[data-refund-action]');
         if (!button) return;
         const container = button.closest('[data-order-id]');
         if (button.dataset.refundAction === 'open') {
             openRefundForm(container);
+            return;
+        }
+        if (button.dataset.refundAction === 'cancel-unpaid') {
+            if (!window.confirm('이 주문을 취소할까요? 이미 입금했다면 취소하지 말고 잠시 기다려주세요.')) return;
+            submitRefundAction(container, button, 'cancel-unpaid', {});
             return;
         }
         if (!window.confirm('결제를 전액 취소할까요? 지급된 스탬프는 바로 회수됩니다.')) return;
@@ -209,6 +282,13 @@
         if (!window.confirm('환불을 신청할까요? 신청하면 남은 스탬프가 바로 회수됩니다.')) return;
         submitRefundAction(form.closest('[data-order-id]'), form.querySelector('[type="submit"]'), 'refund-requests', Object.fromEntries(new FormData(form)));
     });
+
+    // 결제대기 주문이 있으면 입금 확인 결과를 자동으로 반영한다. 환불 신청서를 작성 중이면 건너뛴다.
+    window.setInterval(() => {
+        if (!hasWaitingPayment || document.hidden || !listElement.isConnected) return;
+        if (listElement.querySelector('[data-refund-form]:not(.hidden)')) return;
+        loadStampPaymentHistory();
+    }, WAITING_REFRESH_MS);
 
     loadStampPaymentHistory();
 })();

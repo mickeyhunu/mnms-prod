@@ -299,7 +299,8 @@ async function listStampPaymentsForAdmin({ status = '', includeAccount = false, 
   const conditions = status ? 'WHERE o.status = ?' : '';
   const [rows] = await getPool().query(
     `SELECT o.order_id AS orderId, o.payment_key AS mulNo, o.plan_code AS planCode, o.amount, o.status,
-            o.pay_type AS payType, o.failure_code AS failureCode, o.failure_message AS failureMessage,
+            o.pay_type AS payType, o.vbank_name AS vbankName, o.vbank_account AS vbankAccount, o.vbank_holder AS vbankHolder,
+            o.vbank_expires_at AS vbankExpiresAt, o.failure_code AS failureCode, o.failure_message AS failureMessage,
             o.created_at AS createdAt, o.approved_at AS approvedAt,
             u.id AS userId, u.login_id AS loginId, u.nickname,
             r.id AS refundId, r.status AS refundStatus, r.reason AS refundReason, r.bank_name AS bankName,

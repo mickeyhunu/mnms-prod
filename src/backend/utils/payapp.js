@@ -122,8 +122,8 @@ async function requestPayappPayment({ orderId, goodName, amount, supplyPrice, va
   return { mulNo, payUrl };
 }
 
-/** 전액 결제취소. 페이앱이 명확히 거절한 경우만 PAYAPP_CANCEL_REJECTED 로 구분한다. */
-async function cancelPayappPayment({ mulNo, memo }) {
+/** 전액 결제취소. unpaidOnly 이면 아직 결제되지 않은 요청만 취소한다. 페이앱이 명확히 거절한 경우만 PAYAPP_CANCEL_REJECTED 로 구분한다. */
+async function cancelPayappPayment({ mulNo, memo, unpaidOnly = false }) {
   const config = getPayappConfig();
   // requestdate 는 한국시간 yyyymmddhhiiss 형식이다.
   const requestDate = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().replace(/\D/g, '').slice(0, 14);
@@ -135,6 +135,7 @@ async function cancelPayappPayment({ mulNo, memo }) {
     hash: crypto.createHash('sha256').update(`${config.userId}${requestDate}${config.requestKey}`).digest('hex'),
     mul_no: mulNo,
     cancelmemo: memo,
+    ...(unpaidOnly ? { cancelmode: 'ready' } : {}),
     partcancel: '0'
   });
 

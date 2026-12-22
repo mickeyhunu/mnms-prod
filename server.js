@@ -32,6 +32,7 @@ const paymentController = require('./src/backend/controllers/paymentController')
 const adminModel = require('./src/backend/models/adminModel');
 const postModel = require('./src/backend/models/postModel');
 const liveModel = require('./src/backend/models/liveModel');
+const { startStampPaymentExpiryScheduler } = require('./src/backend/utils/stampPaymentExpiry');
 const { startLiveHistoryScheduler } = require('./src/backend/utils/liveHistoryScheduler');
 const { startBusinessAdRenewalScheduler, startBusinessAdJumpScheduleScheduler } = adminModel;
 const { startBannerAuctionSettleScheduler, setLiveStoreBiddableChecker } = require('./src/backend/models/bannerAuctionModel');
@@ -1243,6 +1244,7 @@ Promise.resolve()
   .then(() => initDatabase())
   .then(() => {
     isDatabaseReady = true;
+    startStampPaymentExpiryScheduler();
     return Promise.all([
       startLiveHistoryScheduler().catch((error) => {
         console.error('LIVE history scheduler start failed:', error.message);

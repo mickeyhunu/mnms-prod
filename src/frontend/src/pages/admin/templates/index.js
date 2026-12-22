@@ -345,7 +345,7 @@ export const adminTemplate = `
                             <select id="stamp-payments-status" class="form-control" aria-label="결제 상태">
                                 <option value="">전체 상태</option>
                                 <option value="PAID">결제완료</option>
-                                <option value="WAITING">입금 대기</option>
+                                <option value="WAITING">결제대기</option>
                                 <option value="REFUND_REQUESTED">환불 신청</option>
                                 <option value="REFUNDED">환불완료</option>
                                 <option value="CANCELING">취소 확인 중</option>

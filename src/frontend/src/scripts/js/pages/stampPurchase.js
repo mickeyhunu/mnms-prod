@@ -83,7 +83,8 @@
                 return;
             }
             if (order?.status === 'WAITING') {
-                alert('가상계좌가 발급되었습니다. 입금이 확인되면 스탬프가 자동으로 지급됩니다.');
+                alert('가상계좌가 발급되었습니다. 결제 내역에서 입금 계좌를 확인해주세요. 입금이 확인되면 스탬프가 자동으로 지급됩니다.');
+                window.location.replace('/ad-order-history');
                 return;
             }
             if (order?.status === 'FAILED' || order?.status === 'CANCELED') {

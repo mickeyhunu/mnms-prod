@@ -1405,6 +1405,11 @@
     background: #fee2e2;
 }
 
+.ad-order-history-status--waiting {
+    color: #92400e;
+    background: #fef3c7;
+}
+
 .ad-order-history-status--earn {
     color: #166534;
     background: #dcfce7;

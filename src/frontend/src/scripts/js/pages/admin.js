@@ -515,7 +515,7 @@ function getAdminFilteredItems(prefix) {
         admins: ['id', 'loginId', 'nickname', 'role'],
         entries: ['workerName', 'entryId'],
         'banner-auction': ['id', 'ownerUserId', 'businessName', 'loginId', 'nickname', 'storeName', (item) => BANNER_AUCTION_PLACEMENT_LABELS[item.placement], (item) => BANNER_AUCTION_STATUS_LABELS[item.status]],
-        'stamp-payments': ['orderId', 'mulNo', 'userId', 'loginId', 'nickname', 'planName', 'accountHolder'],
+        'stamp-payments': ['orderId', 'mulNo', 'userId', 'loginId', 'nickname', 'planName', 'accountHolder', 'vbankAccount'],
         'business-ads': ['id', 'ownerUserId', 'ownerLoginId', 'ownerNickname', 'ownerCompanyName', 'businessName', 'title', 'region', 'district', 'category', 'planType', 'registrationStatus'],
         support: ['id', 'title', 'category', 'sourceType'],
         inquiries: ['id', 'title', 'userNickname', 'userLoginId', 'userId', 'type', 'status', (item) => item.target?.postTitle, (item) => item.target?.content, 'targetId', 'targetType']
@@ -2920,7 +2920,7 @@ async function handleBannerAuctionAction(event) {
 
 const STAMP_PAYMENT_ADMIN_STATE = { status: '', canManage: false, eventsBound: false };
 const STAMP_PAYMENT_STATUS_LABELS = {
-    READY: '결제 전', WAITING: '입금 대기', PAID: '결제완료', FAILED: '실패·요청취소',
+    READY: '결제 전', WAITING: '결제대기', PAID: '결제완료', FAILED: '실패·요청취소',
     CANCELING: '취소 확인 중', CANCELED: '결제취소', REFUND_REQUESTED: '환불 신청', REFUNDED: '환불완료'
 };
 const STAMP_REFUND_STATUS_LABELS = { REQUESTED: '처리 대기', COMPLETED: '완료', REJECTED: '거절' };
@@ -2984,7 +2984,7 @@ function renderStampPaymentsAdmin() {
                 <td>${sanitizeHTML(item.nickname)}<br><small class="text-muted">${sanitizeHTML(item.loginId)} · ID ${Number(item.userId)}</small></td>
                 <td>${sanitizeHTML(item.planName)}<br><small class="text-muted">스탬프 ${Number(item.stampCount)}개</small></td>
                 <td>${Number(item.amount).toLocaleString('ko-KR')}원</td>
-                <td>${sanitizeHTML(item.payTypeLabel) || '-'}</td>
+                <td>${sanitizeHTML(item.payTypeLabel) || '-'}${item.vbankAccount ? `<br><small class="text-muted">${sanitizeHTML(`${item.vbankName || ''} ${item.vbankAccount}`)}${item.status === 'WAITING' && item.vbankExpiresAt ? `<br>기한 ${formatBannerAuctionDateTime(item.vbankExpiresAt)}` : ''}</small>` : ''}</td>
                 <td>${STAMP_PAYMENT_STATUS_LABELS[item.status] || sanitizeHTML(item.status)}</td>
                 <td>${formatBannerAuctionDateTime(item.createdAt)}<br><small class="text-muted">결제 ${formatBannerAuctionDateTime(item.approvedAt)}</small></td>
                 <td>${renderStampRefundInfo(item)}</td>

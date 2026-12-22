@@ -181,7 +181,7 @@ async function markStampPaymentOrderFailed(orderId, { code, message } = {}) {
  * 검증을 마친 결제통보를 주문에 반영한다. 통보는 여러 번, 순서가 바뀌어 올 수 있으므로
  * 주문 행을 잠그고 현재 상태에서 허용되는 변경만 한 번 적용한다.
  */
-async function applyStampPaymentNotification({ event, orderId, mulNo, originalMulNo, price, payType = null }) {
+async function applyStampPaymentNotification({ event, orderId, mulNo, originalMulNo, price, payType = null, virtualAccount = {} }) {
   const connection = await getPool().getConnection();
   try {
     await connection.beginTransaction();
@@ -204,7 +204,7 @@ async function applyStampPaymentNotification({ event, orderId, mulNo, originalMu
       throw error;
     }
 
-    const result = await applyStampPaymentEvent(connection, order, { event, mulNo, price, payType });
+    const result = await applyStampPaymentEvent(connection, order, { event, mulNo, price, payType, virtualAccount });
     await connection.commit();
     return result;
   } catch (error) {
@@ -215,7 +215,31 @@ async function applyStampPaymentNotification({ event, orderId, mulNo, originalMu
   }
 }
 
-async function applyStampPaymentEvent(connection, order, { event, mulNo, price, payType }) {
+const VBANK_DEPOSIT_DAYS = 3;
+const UNPAID_CLOSE_CODES = ['UNPAID_CANCELED', 'UNPAID_EXPIRED'];
+
+/** 발급일부터 3일째 되는 날의 23:59:59(한국시간)를 입금 기한으로 정한다. */
+function getVbankExpiresAt(now = new Date()) {
+  const kstOffset = 9 * 60 * 60 * 1000;
+  const kst = new Date(now.getTime() + kstOffset);
+  return new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate() + VBANK_DEPOSIT_DAYS, 23, 59, 59) - kstOffset);
+}
+
+function formatKoreanDateTime(date) {
+  return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(date);
+}
+
+/** 회원의 사이트 알림(운영팀 쪽지)으로 결제 진행 상황을 알린다. */
+async function notifyStampBuyer(connection, order, title, content) {
+  await connection.query(
+    'INSERT INTO admin_user_messages (recipient_user_id, sender_admin_id, title, content) VALUES (?, NULL, ?, ?)',
+    [order.user_id, title, content]
+  );
+}
+
+async function applyStampPaymentEvent(connection, order, { event, mulNo, price, payType, virtualAccount }) {
   const isUnpaid = ['READY', 'WAITING', 'FAILED'].includes(order.status);
 
   if (event === 'PAID') {
@@ -238,12 +262,39 @@ async function applyStampPaymentEvent(connection, order, { event, mulNo, price, 
         WHERE id = ?`,
       [payType, order.id]
     );
+    // 가상계좌는 회원이 화면을 떠난 뒤 입금되므로 지급 사실을 따로 알린다.
+    if (order.status === 'WAITING' || order.vbank_account) {
+      await notifyStampBuyer(
+        connection, order, '입금이 확인되어 스탬프가 지급되었습니다',
+        `${plan.name} (${plan.composition})\n입금액: ${Number(order.amount).toLocaleString('ko-KR')}원\n주문번호: ${order.order_id}`
+      );
+    }
     return 'PAID';
   }
 
   if (event === 'WAITING') {
     if (order.status !== 'READY') return 'IGNORED';
-    await connection.query("UPDATE stamp_payment_orders SET status = 'WAITING', pay_type = ? WHERE id = ?", [payType, order.id]);
+    const { bankName, accountNumber, accountHolder } = virtualAccount;
+    const expiresAt = getVbankExpiresAt();
+    await connection.query(
+      `UPDATE stamp_payment_orders
+          SET status = 'WAITING', pay_type = ?, vbank_name = ?, vbank_account = ?, vbank_holder = ?, vbank_expires_at = ?
+        WHERE id = ?`,
+      [payType, bankName || null, accountNumber || null, accountHolder || null, expiresAt, order.id]
+    );
+    if (accountNumber) {
+      await notifyStampBuyer(
+        connection, order, '스탬프 구매 입금 계좌 안내',
+        [
+          `입금 계좌: ${bankName} ${accountNumber}`,
+          `예금주: ${accountHolder || '-'}`,
+          `입금액: ${Number(order.amount).toLocaleString('ko-KR')}원`,
+          `입금 기한: ${formatKoreanDateTime(expiresAt)}까지`,
+          `주문번호: ${order.order_id}`,
+          '기한이 지나면 주문이 자동으로 취소됩니다. 입금이 확인되면 스탬프가 자동으로 지급됩니다. 계좌는 스탬프 결제 내역에서도 볼 수 있습니다.'
+        ].join('\n')
+      );
+    }
     return 'WAITING';
   }
 
@@ -298,6 +349,70 @@ async function getStampPaymentOrder(userId, orderId) {
     [orderId, userId]
   );
   return rows[0] || null;
+}
+
+/** 입금 처리 시간을 감안해 기한이 10분 넘게 지난 결제대기 주문을 조회한다. */
+async function listExpiredWaitingStampPayments({ limit = 20 } = {}) {
+  const [rows] = await getPool().query(
+    `SELECT order_id AS orderId, payment_key AS mulNo
+       FROM stamp_payment_orders
+      WHERE status = 'WAITING' AND vbank_expires_at < DATE_SUB(NOW(), INTERVAL 10 MINUTE)
+      ORDER BY vbank_expires_at
+      LIMIT ?`,
+    [limit]
+  );
+  return rows;
+}
+
+/** 미입금 주문을 닫는다. 그사이 입금됐다면 바꾸지 않고 현재 상태를 돌려준다. */
+async function closeUnpaidStampPayment(orderId, { code, message, notify = false }) {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.query('SELECT * FROM stamp_payment_orders WHERE order_id = ? LIMIT 1 FOR UPDATE', [orderId]);
+    const order = rows[0];
+    // 페이앱의 요청취소 통보가 먼저 도착한 경우에도 취소 사유를 남긴다.
+    const isClosable = order?.status === 'WAITING'
+      || (order?.status === 'FAILED' && order.failure_code === 'REQUEST_CANCELED');
+    if (isClosable) {
+      await connection.query(
+        "UPDATE stamp_payment_orders SET status = 'FAILED', failure_code = ?, failure_message = ? WHERE id = ?",
+        [code, message.slice(0, 500), order.id]
+      );
+      if (notify) {
+        await notifyStampBuyer(
+          connection, order, '입금 기한이 지나 주문이 취소되었습니다',
+          `주문번호: ${order.order_id}\n안내한 계좌로 입금하지 마시고, 필요하시면 스탬프를 다시 주문해주세요.`
+        );
+      }
+    }
+    await connection.commit();
+    return isClosable ? 'FAILED' : order?.status;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+/** 결제대기 주문과 미입금으로 취소된 주문을 최신순으로 조회한다. */
+async function getUserUnpaidStampPayments(userId, stampType, { limit = 20 } = {}) {
+  const [rows] = await getPool().query(
+    `SELECT order_id AS orderId, plan_code AS planCode, amount, vbank_name AS bankName,
+            vbank_account AS accountNumber, vbank_holder AS accountHolder, vbank_expires_at AS expiresAt,
+            status, created_at AS createdAt
+       FROM stamp_payment_orders
+      WHERE user_id = ? AND stamp_type = ?
+        AND (status = 'WAITING' OR (status = 'FAILED' AND failure_code IN (?)))
+      ORDER BY id DESC
+      LIMIT ?`,
+    [userId, normalizeStampType(stampType), UNPAID_CLOSE_CODES, limit]
+  );
+  return rows.map(({ planCode, ...row }) => {
+    const plan = getStampPurchasePlan(planCode);
+    return { ...row, amount: Number(row.amount), planName: plan ? `${plan.name} (${plan.composition})` : planCode };
+  });
 }
 
 async function getUserStampBalance(userId, stampType = STAMP_TYPES.MEMBER) {
@@ -464,6 +579,9 @@ module.exports = {
   markStampPaymentOrderFailed,
   applyStampPaymentNotification,
   getUserStampBalance,
+  getUserUnpaidStampPayments,
+  listExpiredWaitingStampPayments,
+  closeUnpaidStampPayment,
   getUserStampHistories,
   getUserStampPaymentHistories,
   adjustUserStampsByAdmin

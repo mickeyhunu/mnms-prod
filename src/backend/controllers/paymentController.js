@@ -28,7 +28,12 @@ async function handlePayappFeedback(req, res) {
         mulNo: String(payload.mul_no || '').trim(),
         originalMulNo: String(payload.orig_mul_no || '').trim(),
         price: Number(payload.price),
-        payType: Number(payload.pay_type) || null
+        payType: Number(payload.pay_type) || null,
+        virtualAccount: {
+          bankName: String(payload.vbank || '').trim().slice(0, 50),
+          accountNumber: String(payload.vbankno || '').trim().slice(0, 50),
+          accountHolder: String(payload.depositor || '').trim().slice(0, 100)
+        }
       });
       console.log('PayApp 결제통보 처리:', { orderId, payState, result });
     }
