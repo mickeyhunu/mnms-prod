@@ -1,0 +1,256 @@
+/* 파일 역할: 크리스마스 시즌 UI 이벤트 전용 스타일시트 파일. (christmas.js가 기간 중에만 불러옵니다) */
+
+/* 헤더 아래 전구 장식: 두 겹을 번갈아 밝혀 반짝이게 합니다. */
+.xmas-on .header::before,
+.xmas-on .header::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: 20px;
+    background-repeat: repeat-x;
+    background-size: 120px 20px;
+    pointer-events: none;
+}
+
+.xmas-on .header::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 20'%3E%3Cpath d='M0 0Q30 12 60 0Q90 12 120 0' fill='none' stroke='%23246b3f' stroke-width='1.6'/%3E%3Cg fill='%23246b3f'%3E%3Crect x='13' y='3' width='4' height='4'/%3E%3Crect x='73' y='3' width='4' height='4'/%3E%3C/g%3E%3Cellipse cx='15' cy='11' rx='3.6' ry='5' fill='%23e2323f'/%3E%3Cellipse cx='75' cy='11' rx='3.6' ry='5' fill='%232f9e58'/%3E%3C/svg%3E");
+    animation: xmas-twinkle 1.8s ease-in-out infinite;
+}
+
+.xmas-on .header::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 20'%3E%3Cg fill='%23246b3f'%3E%3Crect x='43' y='3' width='4' height='4'/%3E%3Crect x='103' y='3' width='4' height='4'/%3E%3C/g%3E%3Cellipse cx='45' cy='11' rx='3.6' ry='5' fill='%23f6b91f'/%3E%3Cellipse cx='105' cy='11' rx='3.6' ry='5' fill='%233f8fe0'/%3E%3C/svg%3E");
+    animation: xmas-twinkle 1.8s ease-in-out -0.9s infinite;
+}
+
+@keyframes xmas-twinkle {
+    0%, 100% { filter: brightness(1.15) drop-shadow(0 0 3px rgba(255, 196, 60, 0.9)); }
+    50% { filter: brightness(0.88); }
+}
+
+/* 로고의 M 글자 위에 산타 모자를 씌웁니다. (로고 이미지 비율 기준 %) */
+.xmas-on .header .logo {
+    position: relative;
+}
+
+.xmas-on .header .logo::after {
+    content: '';
+    position: absolute;
+    left: 10%;
+    top: -1%;
+    width: 14%;
+    aspect-ratio: 6 / 5;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 50'%3E%3Cpath d='M10 38Q14 4 36 5Q52 8 54 25Q46 18 42 20Q48 28 48 38Z' fill='%23d9283a'/%3E%3Crect x='5' y='34' width='48' height='12' rx='6' fill='%23fff' stroke='%23cbd7e4' stroke-width='1.5'/%3E%3Ccircle cx='54' cy='27' r='5.5' fill='%23fff' stroke='%23cbd7e4' stroke-width='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+    transform: rotate(-6deg);
+    pointer-events: none;
+}
+
+/* 헤더(100)·하단 메뉴(110)·모달(1000~)보다 아래에 둡니다. */
+.xmas-snow {
+    position: fixed;
+    inset: 0;
+    z-index: 95;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.xmas-sleigh {
+    position: fixed;
+    top: 16vh;
+    left: 0;
+    z-index: 96;
+    width: 200px;
+    pointer-events: none;
+    animation: xmas-fly 11s linear both;
+}
+
+.xmas-sleigh svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+    animation: xmas-bob 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes xmas-fly {
+    from { transform: translate(-220px, 60px); }
+    to { transform: translate(calc(100vw + 20px), -20px); }
+}
+
+@keyframes xmas-bob {
+    from { transform: translateY(-6px) rotate(-3deg); }
+    to { transform: translateY(6px) rotate(1deg); }
+}
+
+.xmas-particle {
+    position: fixed;
+    z-index: 999;
+    font-size: 16px;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.xmas-gift-button {
+    position: fixed;
+    left: max(20px, env(safe-area-inset-left));
+    bottom: max(90px, env(safe-area-inset-bottom));
+    z-index: 108;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    filter: drop-shadow(0 4px 8px rgba(80, 10, 20, 0.3));
+}
+
+.xmas-gift-button[hidden] {
+    display: none;
+}
+
+.xmas-gift-button svg,
+.xmas-card-gift svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.xmas-gift-button:focus-visible,
+.xmas-card button:focus-visible {
+    outline: 3px solid #f6b91f;
+    outline-offset: 3px;
+}
+
+.xmas-on .xmas-gift-button svg {
+    transform-origin: 50% 100%;
+    animation: xmas-wiggle 5s ease-in-out infinite;
+}
+
+.xmas-gift-lid {
+    transform-origin: 6px 30px;
+    transition: transform 0.25s ease;
+}
+
+.xmas-gift-button:hover .xmas-gift-lid {
+    transform: rotate(-12deg);
+}
+
+@keyframes xmas-wiggle {
+    0%, 84%, 100% { transform: rotate(0); }
+    87%, 93% { transform: rotate(-8deg); }
+    90%, 96% { transform: rotate(8deg); }
+}
+
+.xmas-dialog {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 20px;
+    border: 0;
+    background: rgba(9, 24, 18, 0.62);
+    overflow: hidden;
+}
+
+.xmas-dialog[open] {
+    display: grid;
+    place-items: center;
+}
+
+.xmas-dialog::backdrop {
+    background: transparent;
+}
+
+.xmas-card {
+    display: grid;
+    justify-items: center;
+    width: min(100%, 340px);
+    padding: 28px 24px 18px;
+    border-radius: 16px;
+    background: #14452f;
+    color: #ffffff;
+    text-align: center;
+    animation: xmas-pop 0.35s ease-out;
+}
+
+.xmas-card-gift {
+    width: 88px;
+    height: 88px;
+}
+
+.xmas-card-gift .xmas-gift-lid {
+    transform: translateY(-5px) rotate(-14deg);
+}
+
+.xmas-card-title {
+    margin-top: 16px;
+    color: #ffd968;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 28px;
+    font-style: italic;
+    line-height: 1.2;
+}
+
+.xmas-card-message {
+    margin: 12px 0 22px;
+    font-size: 16px;
+    line-height: 1.6;
+    word-break: keep-all;
+}
+
+.xmas-card-close {
+    width: 100%;
+    min-height: 46px;
+    border: 0;
+    border-radius: 8px;
+    background: #d9283a;
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.xmas-card-toggle {
+    min-height: 44px;
+    margin-top: 4px;
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    color: #cfe3d7;
+    font-size: 13px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+@keyframes xmas-pop {
+    from { transform: scale(0.85); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+
+@media (max-width: 640px) {
+    .xmas-sleigh {
+        width: 140px;
+        animation-duration: 8s;
+    }
+
+    .xmas-gift-button {
+        left: max(14px, env(safe-area-inset-left));
+        bottom: max(84px, env(safe-area-inset-bottom));
+        width: 46px;
+        height: 46px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .xmas-on .header::before,
+    .xmas-on .header::after,
+    .xmas-on .xmas-gift-button svg,
+    .xmas-card {
+        animation: none;
+    }
+}

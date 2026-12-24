@@ -8,6 +8,8 @@ import App from './App.js';
 // 작성 에디터(게시글/광고프로필 등)는 드래그·전체선택·복사·붙여넣기가 가능해야 하므로 전역 차단에서 제외합니다.
 const INTERACTION_ALLOWED_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .ql-container, .ql-editor, .ad-profile-editor--quill, .post-editor--quill, #post-content, #post-content *';
 const ADMIN_INTERACTION_ALLOWED_PATH_PREFIX = '/admin';
+// 크리스마스 UI 이벤트 노출 기간(한국 시간). 기간이 지나면 관련 파일을 아예 받지 않습니다.
+const CHRISTMAS_EVENT_PERIOD = { start: '2026-12-01T00:00:00+09:00', end: '2027-01-01T00:00:00+09:00' };
 let isDevToolsBlocked = false;
 
 const isLocalEnvironment = () => window.MNMS_PUBLIC_CONFIG?.isLocalEnv === true;
@@ -158,4 +160,11 @@ document.addEventListener('selectionchange', (event) => {
 
 if (!isDevToolsBlocked && document.getElementById('app')) {
   createApp(App).use(router).mount('#app');
+
+  const now = Date.now();
+  if (now >= Date.parse(CHRISTMAS_EVENT_PERIOD.start) && now < Date.parse(CHRISTMAS_EVENT_PERIOD.end)) {
+    import('./seasonal/christmas.js')
+      .then(({ startChristmasEvent }) => startChristmasEvent(router))
+      .catch((error) => console.error('christmas event load failed:', error));
+  }
 }
