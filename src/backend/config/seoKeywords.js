@@ -27,6 +27,9 @@ const LIVE_FEATURE_KEYWORDS = ['초이스톡', '초톡', '하퍼 초이스톡', 
 // 대표 검색어(업소명·서비스명 등 사용자가 검색창에 입력하는 표현)입니다. meta keywords에만 사용합니다.
 const POPULAR_SEARCH_TERMS = ['강남 달토', '달토', '유앤미 퍼펙트', '유앤미', '퍼펙트', '미드나잇테라스', '퀸알바', '유흥 알바', '룸알바'];
 
+// 업체명 대신 많이 검색되는 줄임말입니다. 업체 상세의 검색용 제목에 "달리는토끼(달토)"처럼 함께 표시합니다.
+const BUSINESS_NAME_ALIASES = { '달리는토끼': '달토' };
+
 const CORE_KEYWORDS = ['유흥', '강남 유흥', '유흥 커뮤니티', '유흥 정보', '유흥업소', '강남 룸', '강서구 룸', '수원 룸', '룸 추천', '화류계'];
 
 function uniqueKeywords(list = []) {
@@ -53,8 +56,11 @@ function findGenres(text = '') {
   let value = String(text || '');
   const found = [];
   GENRE_MATCH_TERMS.forEach(({ genre, term }) => {
-    if (!value.includes(term)) return;
-    value = value.split(term).join(' ');
+    // "바" 같은 한 글자 업종은 "바빌론"처럼 다른 단어의 일부로 잡히지 않게 단독으로 쓰인 경우만 인정합니다.
+    const pattern = term.length === 1 ? new RegExp(`(?<![\\p{L}\\p{N}])${term}(?![\\p{L}\\p{N}])`, 'gu') : term;
+    const rest = value.split(pattern).join(' ');
+    if (rest === value) return;
+    value = rest;
     if (!found.includes(genre)) found.push(genre);
   });
   return found;
@@ -113,10 +119,12 @@ module.exports = {
   NIGHTLIFE_REGIONS,
   LIVE_FEATURE_KEYWORDS,
   POPULAR_SEARCH_TERMS,
+  BUSINESS_NAME_ALIASES,
   CORE_KEYWORDS,
   GENRE_KEYWORDS,
   GENRE_DEFINITIONS,
   uniqueKeywords,
+  findGenres,
   findGenreKeywords,
   buildBusinessKeywords
 };

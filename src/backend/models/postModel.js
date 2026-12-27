@@ -581,7 +581,7 @@ async function findAdjacentPosts(id) {
   }
 
   const [previousRows] = await pool.query(
-    `SELECT p.id, p.title
+    `SELECT p.id, p.title, p.is_hidden AS isHidden
      FROM posts p
      WHERE p.is_deleted = 0
        AND p.board_type = ?
@@ -595,7 +595,7 @@ async function findAdjacentPosts(id) {
   );
 
   const [nextRows] = await pool.query(
-    `SELECT p.id, p.title
+    `SELECT p.id, p.title, p.is_hidden AS isHidden
      FROM posts p
      WHERE p.is_deleted = 0
        AND p.board_type = ?

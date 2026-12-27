@@ -32,6 +32,13 @@ const paymentController = require('./src/backend/controllers/paymentController')
 const adminModel = require('./src/backend/models/adminModel');
 const postModel = require('./src/backend/models/postModel');
 const liveModel = require('./src/backend/models/liveModel');
+const {
+  buildBusinessSeoDescription,
+  buildBusinessSeoName,
+  buildBusinessSeoTitle,
+  formatBusinessHours,
+  removeDecorations
+} = require('./src/backend/utils/businessSeo');
 const { startStampPaymentExpiryScheduler } = require('./src/backend/utils/stampPaymentExpiry');
 const { startLiveHistoryScheduler } = require('./src/backend/utils/liveHistoryScheduler');
 const { startBusinessAdRenewalScheduler, startBusinessAdJumpScheduleScheduler } = adminModel;
@@ -114,6 +121,21 @@ function setSeoSecurityHeaders(req, res, next) {
 }
 
 app.use(setSeoSecurityHeaders);
+
+// www 주소로 들어온 페이지·사이트맵 요청을 대표 주소로 영구 이동시켜 중복 색인을 막습니다.
+// API·결제/인증 콜백과 이미 열려 있는 화면의 정적 파일 요청은 끊기지 않도록 그대로 둡니다.
+const CANONICAL_HOSTNAME = new URL(SITE_ORIGIN).hostname;
+app.use((req, res, next) => {
+  const extension = path.extname(req.path).toLowerCase();
+  const isPageRequest = ['GET', 'HEAD'].includes(req.method)
+    && !/^\/(api|kcp|payapp)\//.test(req.path)
+    && ['', '.xml', '.txt', '.html'].includes(extension);
+  if (!isPageRequest || String(req.hostname || '').toLowerCase() !== `www.${CANONICAL_HOSTNAME}`) {
+    next();
+    return;
+  }
+  res.redirect(301, `${SITE_ORIGIN}${req.originalUrl}`);
+});
 
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
@@ -392,9 +414,21 @@ async function createPostSeo(req) {
     const board = COMMUNITY_BOARD_SEO[boardSlug];
     const isAnonymousBoard = boardSlug === 'anon';
     const isNoindexBoard = SEO_NOINDEX_BOARD_SLUGS.has(boardSlug);
+    const seoTitle = removeDecorations(titleText) || titleText;
+    // 화면의 이전글/다음글과 같은 링크를 초기 HTML에도 넣어 검색 로봇이 글 사이를 이동할 수 있게 합니다.
+    const adjacentPosts = await postModel.findAdjacentPosts(post.id).catch((error) => {
+      console.error('adjacent post links failed:', error.message);
+      return {};
+    });
+    const adjacentLinks = [['이전글', adjacentPosts.previous], ['다음글', adjacentPosts.next]]
+      .filter(([, item]) => item && !Number(item.isHidden || 0))
+      .map(([label, item]) => ({
+        name: `${label}: ${stripHtml(item.title || '게시글')}`,
+        path: `/post-detail/${encodeURIComponent(createSeoSlugWithId(stripHtml(item.title || '게시글'), item.id, 'post'))}`
+      }));
 
     return {
-      title: `${titleText} | ${board ? `${board.name} | ` : ''}미드나잇 맨즈`,
+      title: `${seoTitle} | ${board ? `${board.name} | ` : ''}미드나잇 맨즈`,
       description,
       keywords: uniqueKeywords([
         board?.name,
@@ -417,8 +451,9 @@ async function createPostSeo(req) {
       breadcrumbs: [
         { name: '커뮤니티', path: '/community' },
         ...(board ? [{ name: board.name, path: `/community/${boardSlug}` }] : []),
-        { name: titleText, path: canonicalPath }
-      ]
+        { name: seoTitle, path: canonicalPath }
+      ],
+      listLinks: { posts: adjacentLinks, pages: [], listLabel: '이전글 다음글' }
     };
   } catch (error) {
     console.error('post SEO metadata failed:', error.message);
@@ -436,8 +471,8 @@ async function createBusinessAdSeo(req) {
     if (!ad) return createNotFoundSeo();
 
     const titleText = stripHtml(ad.title || ad.businessName || '업체정보 상세');
-    const locationText = [ad.region, ad.district, ad.category].map((item) => stripHtml(item)).filter(Boolean).join(' ');
-    const description = truncateText(ad.description, 150) || `${locationText ? `${locationText} ` : ''}${titleText} 업체정보를 확인하세요.`;
+    const seoName = buildBusinessSeoName(ad);
+    const description = buildBusinessSeoDescription(ad);
     const businessKeywords = seoKeywords.buildBusinessKeywords({
       region: stripHtml(ad.region || ''),
       district: stripHtml(ad.district || ''),
@@ -450,7 +485,7 @@ async function createBusinessAdSeo(req) {
     const canonicalPath = `/business-info/${encodeURIComponent(canonicalSlug)}`;
 
     return {
-      title: `${titleText}${locationText ? ` | ${locationText}` : ''} | 미드나잇 맨즈`,
+      title: buildBusinessSeoTitle(ad),
       description,
       keywords: uniqueKeywords([...businessKeywords, '업체정보', '미드나잇 맨즈', HIDDEN_SEARCH_KEYWORD]),
       canonicalUrl: absoluteUrl(canonicalPath),
@@ -464,11 +499,12 @@ async function createBusinessAdSeo(req) {
       addressRegion: stripHtml(ad.region || ''),
       addressLocality: stripHtml(ad.district || ''),
       section: stripHtml(ad.category || ''),
+      businessHours: formatBusinessHours(ad),
       headline: titleText,
       bodyText: truncateText(ad.description, 2000),
       breadcrumbs: [
         { name: '업체정보', path: '/business-info' },
-        { name: titleText, path: canonicalPath }
+        { name: seoName, path: canonicalPath }
       ]
     };
   } catch (error) {
@@ -636,6 +672,7 @@ function renderSeoFallbackBody(seo) {
   const metaLine = [
     seo.section,
     [seo.addressRegion, seo.addressLocality].filter(Boolean).join(' '),
+    seo.businessHours,
     dateValue ? formatSitemapDate(dateValue) : ''
   ].filter(Boolean).map(escapeHtml).join(' · ');
   const bodyText = seo.bodyText || seo.description;

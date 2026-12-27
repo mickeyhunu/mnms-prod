@@ -75,6 +75,9 @@ function upsertCanonical(href) {
 }
 
 function updatePostSeo(post, boardName) {
+    // 직접 진입한 페이지는 서버가 만든 검색용 제목·설명을 유지합니다. (사이트 안에서 이동하면 라우터가 이 표시를 지웁니다)
+    if (document.head.querySelector('script[data-seo-jsonld="server"]')) return;
+
     const safeTitle = String(post?.title || '').trim();
     const safeContent = getPostContentPlainText(post?.content || '')
         .replace(/<!--[\s\S]*?-->/g, ' ')
