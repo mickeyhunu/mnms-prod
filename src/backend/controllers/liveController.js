@@ -75,6 +75,20 @@ async function getLiveFilters(req, res, next) {
   }
 }
 
+async function getStoreProfileImage(req, res, next) {
+  try {
+    const storeNo = parsePositiveInt(req.params.storeNo);
+    const image = storeNo ? await liveModel.getStoreProfileImage(storeNo) : null;
+    if (!image) return res.status(404).json({ message: '프로필 이미지를 찾을 수 없습니다.' });
+
+    // 주소의 버전이 현재 이미지와 같을 때만 오래 캐시한다.
+    res.set('Cache-Control', req.query.v === image.version ? 'public, max-age=31536000, immutable' : 'no-cache');
+    return res.type('image/webp').send(image.data);
+  } catch (error) {
+    return handleLiveError(error, next, res);
+  }
+}
+
 async function getLiveCategoryCounts(req, res, next) {
   try {
     const storeNo = parsePositiveInt(req.query.storeNo);
@@ -326,6 +340,7 @@ async function getBusinessAds(req, res, next) {
 
 module.exports = {
   getLiveFilters,
+  getStoreProfileImage,
   getLiveEntries,
   getLiveSignal,
   getLiveAds,

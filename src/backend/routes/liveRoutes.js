@@ -10,6 +10,7 @@ const { findBlockedAttendanceCommentExpression } = require('../utils/attendanceC
 const router = express.Router();
 
 router.get('/filters', liveController.getLiveFilters);
+router.get('/stores/:storeNo/profile-image', liveController.getStoreProfileImage);
 router.get('/entries', liveController.getLiveEntries);
 router.get('/categories', liveController.getLiveCategoryCounts);
 router.get('/signal', liveController.getLiveSignal);

@@ -132,7 +132,6 @@ const LIVE_ENTRY_PAGE_SIZE = 200;
 const LIVE_REFRESH_INTERVAL_MS = 20000;
 const LIVE_HISTORY_TOP_THRESHOLD_PX = 160;
 const LIVE_BOTTOM_BUTTON_THRESHOLD_PX = 220;
-const LIVE_AVATAR_IMAGE_BASE_PATH = '/src/assets/live-avatars';
 const LIVE_KAKAO_SHARE_TITLE = '미드나잇 맨즈 커뮤니티';
 const LIVE_KAKAO_SHARE_IMAGE_URL = 'https://nightmens.com/src/assets/live-avatars/brand-logo3.png';
 const LIVE_AD_AUTOPLAY_INTERVAL_MS = 5000;
@@ -1761,7 +1760,8 @@ function normalizeStores(stores) {
             storeAddress: String(store?.storeAddress || '').trim(),
             storeEmoji: String(store?.storeEmoji || '').trim(),
             location: String(store?.location || '').trim(),
-            industryCode: String(store?.industryCode || '').trim()
+            industryCode: String(store?.industryCode || '').trim(),
+            profileImageUrl: String(store?.profileImageUrl || '').trim()
         }))
         .filter((store) => Number.isInteger(store.storeNo) && store.storeName)
         .sort((a, b) => a.storeNo - b.storeNo);
@@ -2801,8 +2801,9 @@ function updateLiveScrollMessageStoreName() {
     }
 
     if (storeAvatarElement) {
-        if (notificationStoreName) {
-            storeAvatarElement.src = getLiveAvatarImagePath(notificationStoreName);
+        const avatarUrl = getLiveAvatarImageUrl(notificationStoreName);
+        if (avatarUrl) {
+            storeAvatarElement.src = avatarUrl;
             storeAvatarElement.loading = 'lazy';
             storeAvatarElement.decoding = 'async';
         } else {
@@ -3168,13 +3169,13 @@ function createLiveChatCard({
         `).join('')}</ul>`
         : `<p class="live-chat-card__message">${sanitizeHTML(message || emptyMessage)}</p>`);
 
-    const avatarImageName = resolveLiveAvatarImageName(title);
+    const avatarImageUrl = getLiveAvatarImageUrl(title);
 
     return `
         <article class="${normalizedCardClassName}">
             ${hideHeader ? '' : `
                 <div class="live-chat-card__header">
-                    <div class="live-chat-card__avatar" aria-hidden="true" ${avatarImageName ? `data-avatar-name="${sanitizeHTML(avatarImageName)}"` : ''}>
+                    <div class="live-chat-card__avatar" aria-hidden="true" ${avatarImageUrl ? `data-avatar-url="${sanitizeHTML(avatarImageUrl)}"` : ''}>
                         <span class="live-chat-card__avatar-fallback">${sanitizeHTML(normalizedAvatarLabel)}</span>
                     </div>
                     <div class="live-chat-card__header-copy">
@@ -3196,18 +3197,18 @@ function createLiveChatCard({
 }
 
 function enhanceLiveAvatarImages(root = document) {
-    root.querySelectorAll('.live-chat-card__avatar[data-avatar-name]').forEach((avatarElement) => {
+    root.querySelectorAll('.live-chat-card__avatar[data-avatar-url]').forEach((avatarElement) => {
         if (avatarElement.dataset.avatarInitialized === 'true') return;
 
-        const avatarName = String(avatarElement.dataset.avatarName || '').trim();
-        if (!avatarName) return;
+        const avatarUrl = String(avatarElement.dataset.avatarUrl || '').trim();
+        if (!avatarUrl) return;
 
         const imageElement = document.createElement('img');
         imageElement.className = 'live-chat-card__avatar-image';
         imageElement.alt = '';
         imageElement.loading = 'lazy';
         imageElement.decoding = 'async';
-        imageElement.src = getLiveAvatarImagePath(avatarName);
+        imageElement.src = avatarUrl;
         imageElement.addEventListener('load', () => {
             avatarElement.classList.add('has-image');
         }, { once: true });
@@ -3220,25 +3221,13 @@ function enhanceLiveAvatarImages(root = document) {
     });
 }
 
-function getLiveAvatarImagePath(avatarName) {
-    return `${LIVE_AVATAR_IMAGE_BASE_PATH}/${encodeURIComponent(avatarName)}프로필이미지.webp`;
-}
-
-function resolveLiveAvatarImageName(title) {
+// 카드 제목에 이름이 들어 있는 가게의 프로필 이미지 주소. "더갤러리"가 "갤러리"로 잡히지 않게 가장 긴 이름을 고른다.
+function getLiveAvatarImageUrl(title) {
     const normalizedTitle = String(title || '').trim();
-    if (!normalizedTitle) return '';
-
-    const matchedStore = liveState.stores.find((store) => normalizedTitle.includes(String(store.storeName || '').trim()));
-    if (matchedStore?.storeName) {
-        return String(matchedStore.storeName).trim();
-    }
-
-    const titleWithoutSuffix = normalizedTitle
-        .replace(/\s+(초이스톡|초중|엔트리)$/u, '')
-        .replace(/\s+룸\/웨이팅$/u, '')
-        .trim();
-
-    return titleWithoutSuffix;
+    const matchedStore = liveState.stores
+        .filter((store) => normalizedTitle.includes(store.storeName))
+        .sort((a, b) => b.storeName.length - a.storeName.length)[0];
+    return matchedStore?.profileImageUrl || '';
 }
 
 function resolveEntryTitle(row, titleColumn, index) {

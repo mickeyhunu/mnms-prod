@@ -577,8 +577,49 @@ async function listLiveVisibleStores() {
   ));
 }
 
+// 가게 프로필(로고)은 INFO_STORE_IMAGE의 profile.* 행이다. (main.*, 01.* 등은 다른 사이트에서 쓰는 매장 사진)
+const PROFILE_IMAGE_CONDITION = "fileName LIKE 'profile.%'";
+
+function getImageVersion(updatedAt) {
+  return new Date(updatedAt).getTime().toString(36);
+}
+
+// storeNo → 프로필 이미지 주소. 이미지가 바뀌면 v가 달라져 브라우저가 새로 받는다.
+async function getStoreProfileImageUrls() {
+  try {
+    const pool = await getChatbotPool();
+    const [rows] = await pool.query(
+      `SELECT storeNo, updatedAt FROM INFO_STORE_IMAGE WHERE ${PROFILE_IMAGE_CONDITION}`
+    );
+    return new Map(rows.map((row) => [
+      Number(row.storeNo),
+      `/api/live/stores/${row.storeNo}/profile-image?v=${getImageVersion(row.updatedAt)}`
+    ]));
+  } catch (error) {
+    // 이미지를 못 읽어도 LIVE 정보는 보여준다. (화면은 가게 이름 첫 글자로 표시)
+    console.error('가게 프로필 이미지 목록 조회 실패:', error.message);
+    return new Map();
+  }
+}
+
+async function getStoreProfileImage(storeNo) {
+  const pool = await getChatbotPool();
+  const [rows] = await pool.query(
+    `SELECT image, updatedAt FROM INFO_STORE_IMAGE WHERE storeNo = ? AND ${PROFILE_IMAGE_CONDITION} LIMIT 1`,
+    [storeNo]
+  );
+  return rows[0] ? { data: rows[0].image, version: getImageVersion(rows[0].updatedAt) } : null;
+}
+
 async function getLiveFilters() {
-  const stores = await listLiveVisibleStores();
+  const [visibleStores, profileImageUrls] = await Promise.all([
+    listLiveVisibleStores(),
+    getStoreProfileImageUrls()
+  ]);
+  const stores = visibleStores.map((store) => ({
+    ...store,
+    profileImageUrl: profileImageUrls.get(store.storeNo) || ''
+  }));
   const categories = await Promise.all(
     Object.values(LIVE_CATEGORY_MAP).map(async (category) => ({
       key: category.key,
@@ -637,6 +678,7 @@ module.exports = {
   listLiveSourceRows,
   listSeoRssLiveItems,
   getStoreByNo,
+  getStoreProfileImage,
   listStores,
   listLiveVisibleStores,
   normalizeLimit,

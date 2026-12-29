@@ -112,19 +112,17 @@ const HOME_LIVE_CATEGORIES = [
     { key: 'attendance', label: '출근자 정보' }
 ];
 
-const HOME_LIVE_AVATAR_IMAGE_BASE_PATH = '/src/assets/live-avatars';
-
 function enhanceHomeLiveAvatarImages(root) {
-    root.querySelectorAll('.live-chat-card__avatar[data-avatar-name]').forEach((avatarElement) => {
-        const avatarName = String(avatarElement.dataset.avatarName || '').trim();
-        if (!avatarName) return;
+    root.querySelectorAll('.live-chat-card__avatar[data-avatar-url]').forEach((avatarElement) => {
+        const avatarUrl = String(avatarElement.dataset.avatarUrl || '').trim();
+        if (!avatarUrl) return;
 
         const imageElement = document.createElement('img');
         imageElement.className = 'live-chat-card__avatar-image';
         imageElement.alt = '';
         imageElement.loading = 'lazy';
         imageElement.decoding = 'async';
-        imageElement.src = `${HOME_LIVE_AVATAR_IMAGE_BASE_PATH}/${encodeURIComponent(avatarName)}프로필이미지.webp`;
+        imageElement.src = avatarUrl;
         imageElement.addEventListener('load', () => {
             avatarElement.classList.add('has-image');
         }, { once: true });
@@ -251,7 +249,7 @@ async function loadHomeLivePreview() {
             const avatarLabel = Array.from(storeName.trim())[0] || '가';
             return `<a class="home-live-store-card" href="/play/live" aria-label="${sanitizeHTML(store.storeName)} LIVE 정보 보기">
                 <div class="live-chat-card__header">
-                    <div class="live-chat-card__avatar" aria-hidden="true" data-avatar-name="${sanitizeHTML(storeName)}"><span class="live-chat-card__avatar-fallback">${sanitizeHTML(avatarLabel)}</span></div>
+                    <div class="live-chat-card__avatar" aria-hidden="true" data-avatar-url="${sanitizeHTML(store.profileImageUrl || '')}"><span class="live-chat-card__avatar-fallback">${sanitizeHTML(avatarLabel)}</span></div>
                     <div class="live-chat-card__header-copy">
                         <h3 class="live-chat-card__title">${sanitizeHTML(storeName)}</h3>
                         <small>최신 LIVE</small>
